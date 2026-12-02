@@ -22,10 +22,25 @@ pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     // Pass can_record=true initially, will be updated by update_tray_menu immediately
     let menu = build_menu(app, RecordingState::Stopped, true)?;
 
-    TrayIconBuilder::with_id("main-tray")
+    let builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .tooltip("Meetily Live Plus")
-        .icon(app.default_window_icon().unwrap().clone())
+        .tooltip("Meetily Live Plus");
+
+    // macOS: imagem template monocromática (o sistema pinta na cor do menu bar
+    // e inverte no modo escuro). O tray-icon fixa a altura em 18 pt, então o
+    // PNG de 36 px fica nítido em telas Retina. Gerado por icons/tray/gerar.py.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .icon(tauri::image::Image::from_bytes(include_bytes!(
+            "../icons/tray/tray-template@2x.png"
+        ))?)
+        .icon_as_template(true);
+
+    // Windows/Linux: mantém o ícone colorido do app.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(app.default_window_icon().unwrap().clone());
+
+    builder
         .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
         .build(app)?;
 

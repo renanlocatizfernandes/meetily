@@ -16,6 +16,9 @@ export type AppCommandId =
   | 'check_updates'
   | 'new_meeting'
   | 'import_audio'
+  | 'find'
+  | 'find_next'
+  | 'find_previous'
   | 'search'
   | 'command_palette'
   | 'toggle_sidebar'
@@ -70,7 +73,11 @@ export const APP_COMMANDS: AppCommand[] = [
   { id: 'check_updates', label: 'Verificar atualizações', group: 'Aplicativo', native: true },
   { id: 'new_meeting', label: 'Nova reunião', group: 'Arquivo', mac: { key: 'n', primary: true }, other: { key: 'n', primary: true } },
   { id: 'import_audio', label: 'Importar áudio', group: 'Arquivo', mac: { key: 'o', primary: true }, other: { key: 'o', primary: true } },
-  { id: 'search', label: 'Buscar nas reuniões', group: 'Editar', mac: { key: 'f', primary: true }, other: { key: 'f', primary: true } },
+  // ⌘F busca no documento aberto (reunião); sem documento, abre a busca nas reuniões.
+  { id: 'find', label: 'Buscar', group: 'Editar', mac: { key: 'f', primary: true }, other: { key: 'f', primary: true } },
+  { id: 'find_next', label: 'Buscar próximo', group: 'Editar', mac: { key: 'g', primary: true }, other: { key: 'F3' } },
+  { id: 'find_previous', label: 'Buscar anterior', group: 'Editar', mac: { key: 'g', primary: true, shift: true }, other: { key: 'F3', shift: true } },
+  { id: 'search', label: 'Buscar nas reuniões', group: 'Editar', mac: { key: 'f', primary: true, shift: true }, other: { key: 'f', primary: true, shift: true } },
   { id: 'command_palette', label: 'Buscar ou perguntar', group: 'Editar', mac: { key: 'k', primary: true }, other: { key: 'k', primary: true } },
   { id: 'zoom_in', label: 'Aumentar o texto', group: 'Visualizar', mac: { key: '=', primary: true }, other: { key: '=', primary: true } },
   { id: 'zoom_out', label: 'Diminuir o texto', group: 'Visualizar', mac: { key: '-', primary: true }, other: { key: '-', primary: true } },

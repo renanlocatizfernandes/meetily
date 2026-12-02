@@ -47,6 +47,7 @@ import { zoomIn, zoomOut, zoomReset } from '@/lib/zoom';
 import { invoke } from '@tauri-apps/api/core';
 import { KeyboardShortcutsDialog } from '@/components/Shell/KeyboardShortcutsDialog';
 import { useAppCommands, useIsMac, useWindowTitle } from '@/hooks/useAppCommands';
+import { getDocumentFind } from '@/lib/documentFind';
 import { shortcutFor, WEBSITE_URL } from '@/lib/appCommands';
 
 const GROUP_BY_OPTIONS: GroupBy[] = ['date', 'client', 'category'];
@@ -177,6 +178,15 @@ const Sidebar: React.FC = () => {
     new_meeting: startNewMeeting,
     toggle_recording: () => (isRecording ? router.push('/') : handleRecordingToggle()),
     import_audio: () => openImportDialog(),
+    // ⌘F / Ctrl+F: no documento aberto (página da reunião registra a busca);
+    // sem documento, busca nas reuniões. ⇧⌘F / Ctrl+Shift+F: sempre nas reuniões.
+    find: () => {
+      const documentFind = getDocumentFind();
+      if (documentFind) documentFind.open();
+      else openSearch();
+    },
+    find_next: () => getDocumentFind()?.next(),
+    find_previous: () => getDocumentFind()?.previous(),
     search: openSearch,
     command_palette: openSearch,
     toggle_sidebar: toggleCollapse,
@@ -223,14 +233,17 @@ const Sidebar: React.FC = () => {
   });
 
   // Itens do menu Reunião: habilitados só com uma reunião aberta; "Fixar" ou "Desafixar".
+  // Também liga Buscar Próximo/Anterior do menu Editar na página da reunião.
   useEffect(() => {
     invoke('set_app_menu_meeting', {
       open: openMeetingRow !== null,
       organize: organizeAvailable,
       pinned: openMeetingRow?.pinned ?? false,
       busy: titleBusy,
+      // Editar > Buscar Próximo/Anterior: só com a busca no documento da reunião.
+      find: isMeetingPage,
     }).catch(() => {});
-  }, [openMeetingRow, organizeAvailable, titleBusy]);
+  }, [openMeetingRow, organizeAvailable, titleBusy, isMeetingPage]);
 
   // O item "Ocultar/Mostrar Barra Lateral" do menu Visualizar segue o estado real.
   useEffect(() => {

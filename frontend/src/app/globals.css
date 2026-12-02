@@ -542,3 +542,48 @@ html[data-input="touch"] .touch-target-square {
   min-width: 44px;
   min-height: 44px;
 }
+
+/* ---------- Busca no documento (⌘F / Ctrl+F na reunião) ----------
+   Transcrição: <mark> nos trechos (a lista é virtualizada). Resumo: CSS Custom
+   Highlight API, sem alterar o documento do editor. A ocorrência atual usa a
+   cor de destaque do app; as demais, um fundo suave. */
+mark.find-match {
+  background-color: hsl(var(--warning-soft));
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px hsl(var(--warning) / 0.35);
+}
+mark.find-match[data-find-current="true"] {
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  box-shadow: 0 0 0 1px hsl(var(--primary));
+}
+::highlight(find-match) {
+  background-color: hsl(var(--warning-soft));
+  color: hsl(var(--foreground));
+}
+::highlight(find-current) {
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+@media (forced-colors: active) {
+  mark.find-match {
+    forced-color-adjust: none;
+    background-color: Mark;
+    color: MarkText;
+    box-shadow: none;
+  }
+  /* Seletores separados: um navegador sem ::highlight descartaria a regra inteira. */
+  mark.find-match[data-find-current="true"] {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  ::highlight(find-current) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  ::highlight(find-match) {
+    background-color: Mark;
+    color: MarkText;
+  }
+}

@@ -26,6 +26,9 @@ pub struct AppMenuItems<R: Runtime> {
     record: MenuItem<R>,
     pause: MenuItem<R>,
     meeting: MeetingMenuItems<R>,
+    /// Buscar Próximo / Buscar Anterior: só com a busca no documento (página da reunião).
+    find_next: MenuItem<R>,
+    find_previous: MenuItem<R>,
 }
 
 /// Itens do menu Reunião. Agem sobre a reunião aberta e ficam desabilitados
@@ -48,6 +51,10 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     // Itens que começam desabilitados (dependem de haver uma reunião aberta).
     let meeting_item = |id: &str, text: &str| {
         MenuItem::with_id(app, format!("{PREFIX}{id}"), text, false, None::<&str>)
+    };
+    // Buscar Próximo/Anterior: começam desabilitados e ligam na página da reunião.
+    let find_item = |id: &str, text: &str, accelerator: &str| {
+        MenuItem::with_id(app, format!("{PREFIX}{id}"), text, false, Some(accelerator))
     };
     let sep = || PredefinedMenuItem::separator(app);
 
@@ -97,6 +104,8 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         ],
     )?;
 
+    let find_next = find_item("find_next", "Buscar Próximo", "CmdOrCtrl+G")?;
+    let find_previous = find_item("find_previous", "Buscar Anterior", "Shift+CmdOrCtrl+G")?;
     let edit_menu = Submenu::with_items(
         app,
         "Editar",
@@ -110,7 +119,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &PredefinedMenuItem::paste(app, Some("Colar"))?,
             &PredefinedMenuItem::select_all(app, Some("Selecionar Tudo"))?,
             &sep()?,
-            &item("search", "Buscar nas Reuniões…", Some("CmdOrCtrl+F"))?,
+            // "Buscar…" age no documento aberto (reunião); sem documento, abre
+            // a busca nas reuniões. Próximo/Anterior só ficam habilitados com
+            // a busca no documento (`set_app_menu_meeting`, campo `find`).
+            &item("find", "Buscar…", Some("CmdOrCtrl+F"))?,
+            &find_next,
+            &find_previous,
+            &item("search", "Buscar nas Reuniões…", Some("Shift+CmdOrCtrl+F"))?,
         ],
     )?;
 
@@ -233,7 +248,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         help_menu.set_as_help_menu_for_nsapp()?;
     }
 
-    app.manage(AppMenuItems { sidebar, record, pause, meeting });
+    app.manage(AppMenuItems { sidebar, record, pause, meeting, find_next, find_previous });
     app.on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()));
 
     // Estado inicial de gravação (o app pode abrir com uma gravação retomada).
@@ -314,7 +329,9 @@ pub fn set_app_menu_sidebar<R: Runtime>(app: AppHandle<R>, collapsed: bool) {
 /// - `organize`: o recurso de organização existe (Classificar, Gerar Título
 ///   Automático e Fixar dependem dele; no menu de contexto eles somem);
 /// - `pinned`: a reunião está fixada ("Desafixar") ou não ("Fixar");
-/// - `busy`: o título automático está sendo gerado.
+/// - `busy`: o título automático está sendo gerado;
+/// - `find`: a página da reunião está aberta, com busca no documento
+///   (habilita Editar > Buscar Próximo e Buscar Anterior).
 #[tauri::command]
 pub fn set_app_menu_meeting<R: Runtime>(
     app: AppHandle<R>,
@@ -322,10 +339,13 @@ pub fn set_app_menu_meeting<R: Runtime>(
     organize: bool,
     pinned: bool,
     busy: bool,
+    find: bool,
 ) {
     let Some(items) = app.try_state::<AppMenuItems<R>>() else {
         return;
     };
+    let _ = items.find_next.set_enabled(find);
+    let _ = items.find_previous.set_enabled(find);
     let m = &items.meeting;
     let organized = open && organize;
     for item in [&m.rename, &m.export_txt, &m.export_md, &m.export_obsidian, &m.delete] {

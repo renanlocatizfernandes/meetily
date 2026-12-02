@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -22,6 +22,8 @@ import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperatio
 import { useConfig } from '@/contexts/ConfigContext';
 import { MoreHorizontal, Tags } from 'lucide-react';
 import { ExportMenuItems } from '@/components/MeetingDetails/ExportMenuItems';
+import { DocumentFindBar } from '@/components/MeetingDetails/DocumentFindBar';
+import { useDocumentFind } from '@/hooks/meeting-details/useDocumentFind';
 import { TopBar } from '@/components/Shell/TopBar';
 import { InlineTitle, type InlineTitleHandle } from '@/components/Shell/InlineTitle';
 import { IconButton } from '@/components/ui/icon-button';
@@ -53,6 +55,7 @@ export default function PageContent({
   totalCount,
   loadedCount,
   onLoadMore,
+  onLoadAll,
 }: {
   meeting: any;
   summaryData: MeetingSummary | null;
@@ -68,6 +71,7 @@ export default function PageContent({
   totalCount?: number;
   loadedCount?: number;
   onLoadMore?: () => void;
+  onLoadAll?: () => Promise<void>;
 }) {
   // State
   const [customPrompt, setCustomPrompt] = useState<string>('');
@@ -84,6 +88,17 @@ export default function PageContent({
   const { serverAddress, organizedMeetings, organizeAvailable } = useSidebar();
   const { actions: meetingActions, dialogs: meetingDialogs } = useMeetingActions();
   const titleRef = useRef<InlineTitleHandle>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Busca dentro da reunião (⌘F / Ctrl+F): transcrição e resumo.
+  const revealTab = useCallback((tab: MeetingDetailsTab) => setActiveTab(tab), []);
+  const documentFind = useDocumentFind({
+    containerRef: contentRef,
+    segments: segments ?? [],
+    hasMoreTranscript: !!hasMore,
+    onLoadAllTranscript: onLoadAll,
+    onRevealTab: revealTab,
+  });
 
   // Get model config from ConfigContext
   const { modelConfig, setModelConfig, isModelConfigLoading } = useConfig();
@@ -297,7 +312,26 @@ export default function PageContent({
         onDismiss={speakerSuggestions.dismiss}
         onDismissAll={speakerSuggestions.dismissAll}
       />
-      <div className="flex flex-1 min-w-0 overflow-hidden">
+      <div ref={contentRef} className="relative flex flex-1 min-w-0 overflow-hidden">
+        {/* Contagem da busca no documento anunciada ao leitor de tela ("Resultado 3 de 12") */}
+        <span role="status" aria-live="polite" className="sr-only">
+          {documentFind.announcement}
+        </span>
+        {documentFind.isOpen && (
+          <div className="pointer-events-none absolute right-3 top-2 z-30 flex max-w-[calc(100%-1.5rem)] justify-end">
+            <DocumentFindBar
+              query={documentFind.query}
+              onQueryChange={documentFind.setQuery}
+              onNext={documentFind.next}
+              onPrevious={documentFind.previous}
+              onClose={documentFind.close}
+              status={documentFind.status}
+              total={documentFind.total}
+              loading={documentFind.loadingTranscript}
+              inputRef={documentFind.inputRef}
+            />
+          </div>
+        )}
         <MeetingDetailsSplitView
           activeTab={activeTab}
           onTabChange={(tab) => {
@@ -324,6 +358,8 @@ export default function PageContent({
               meetingFolderPath={meeting.folder_path}
               onRefetchTranscripts={onRefetchTranscripts}
               onRenameSpeaker={renameSpeaker}
+              find={documentFind.transcriptFind}
+              revealTranscriptNonce={documentFind.revealTranscriptNonce}
             />
           }
           summary={

@@ -69,6 +69,42 @@ describe('appCommands', () => {
     for (const id of meetingIds) expect(sidebar).toContain(`${id}:`);
   });
 
+  test('find in document, next/previous and search in meetings', () => {
+    // Windows/Linux
+    expect(matchOtherShortcut(key({ key: 'f', ctrlKey: true }))?.id).toBe('find');
+    expect(matchOtherShortcut(key({ key: 'F', ctrlKey: true, shiftKey: true }))?.id).toBe('search');
+    expect(matchOtherShortcut(key({ key: 'F3' }))?.id).toBe('find_next');
+    expect(matchOtherShortcut(key({ key: 'F3', shiftKey: true }))?.id).toBe('find_previous');
+    // Textos dos atalhos em cada sistema
+    expect(shortcutFor('find', true)).toBe('⌘F');
+    expect(shortcutFor('find_next', true)).toBe('⌘G');
+    expect(shortcutFor('find_previous', true)).toBe('⇧⌘G');
+    expect(shortcutFor('search', true)).toBe('⇧⌘F');
+    expect(shortcutFor('find_next', false)).toBe('F3');
+    expect(shortcutFor('find_previous', false)).toBe('Shift+F3');
+    expect(shortcutFor('search', false)).toBe('Ctrl+Shift+F');
+    // Menu Editar do macOS, com os mesmos atalhos, nesta ordem
+    const rust = readFileSync(join(import.meta.dir, '../../src-tauri/src/app_menu.rs'), 'utf8');
+    expect(rust).toContain('find_item("find_next", "Buscar Próximo", "CmdOrCtrl+G")');
+    expect(rust).toContain('find_item("find_previous", "Buscar Anterior", "Shift+CmdOrCtrl+G")');
+    const lines = [
+      'item("find", "Buscar…", Some("CmdOrCtrl+F"))',
+      '&find_next,',
+      '&find_previous,',
+      'item("search", "Buscar nas Reuniões…", Some("Shift+CmdOrCtrl+F"))',
+    ];
+    const positions = lines.map((line) => rust.indexOf(line));
+    for (const position of positions) expect(position).toBeGreaterThan(rust.indexOf('"Editar"'));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    // ⌘F decide entre o documento e a busca nas reuniões na barra lateral
+    const sidebar = readFileSync(join(import.meta.dir, '../../src/components/Sidebar/index.tsx'), 'utf8');
+    for (const id of ['find', 'find_next', 'find_previous', 'search']) expect(sidebar).toContain(`${id}:`);
+    expect(sidebar).toContain('getDocumentFind()');
+    // Próximo/Anterior só habilitados na página da reunião
+    expect(rust).toContain('find: bool');
+    expect(sidebar).toContain('find: isMeetingPage');
+  });
+
   test('F2 renames on Windows only', () => {
     expect(matchOtherShortcut(key({ key: 'F2' }))?.id).toBe('rename_meeting');
     expect(shortcutFor('rename_meeting', true)).toBeUndefined();

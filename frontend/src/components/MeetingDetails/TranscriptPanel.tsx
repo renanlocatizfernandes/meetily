@@ -1,7 +1,7 @@
 "use client";
 
 import { Transcript, TranscriptSegmentData } from '@/types';
-import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
+import { VirtualizedTranscriptView, type TranscriptFindState } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { useEffect, useMemo, useState } from 'react';
 import { ConversationView } from './ConversationView';
@@ -41,6 +41,11 @@ interface TranscriptPanelProps {
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
   onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+
+  /** Busca dentro da reunião: ocorrências, a atual e o pedido de rolagem. */
+  find?: TranscriptFindState;
+  /** Muda quando a busca vai para uma ocorrência da transcrição: mostra a visão "Transcrição". */
+  revealTranscriptNonce?: number;
 }
 
 export function TranscriptPanel({
@@ -62,6 +67,8 @@ export function TranscriptPanel({
   meetingFolderPath,
   onRefetchTranscripts,
   onRenameSpeaker,
+  find,
+  revealTranscriptNonce = 0,
 }: TranscriptPanelProps) {
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
@@ -81,6 +88,13 @@ export function TranscriptPanel({
   }, [transcripts, usePagination, segments]);
 
   const [view, setView] = useState<PanelView>('transcript');
+  // A busca achou algo na transcrição com "Conversa" ou "Pessoas" na frente:
+  // troca já neste render, para a rolagem acontecer com a lista visível.
+  const [lastReveal, setLastReveal] = useState(revealTranscriptNonce);
+  if (revealTranscriptNonce !== lastReveal) {
+    setLastReveal(revealTranscriptNonce);
+    if (view !== 'transcript') setView('transcript');
+  }
   const [speakersVersion, setSpeakersVersion] = useState(0);
   const canSwitch = !!meetingId && !isRecording;
 
@@ -179,6 +193,7 @@ export function TranscriptPanel({
           loadedCount={loadedCount}
           onLoadMore={onLoadMore}
           onRenameSpeaker={onRenameSpeaker}
+          find={find}
         />
       </div>
 

@@ -10,6 +10,20 @@ import { RecordingStatusBar } from "./RecordingStatusBar";
 import { motion, AnimatePresence } from "framer-motion";
 import { TranscriptSegmentData } from "@/types";
 import { speakerDisplay } from "@/lib/speakerLabel";
+import { transcriptDisplayText } from "@/lib/transcriptText";
+import { splitByRanges, type FindRange } from "@/lib/documentFind";
+
+/** Busca no documento: ocorrências por trecho, a atual e o pedido de rolagem. */
+export interface TranscriptFindState {
+    /** Ocorrências de cada trecho, pelo id do trecho. */
+    ranges: Map<string, FindRange[]>;
+    /** Trecho e posição (dentro do trecho) da ocorrência atual. */
+    currentSegmentId: string | null;
+    currentOccurrence: number;
+    /** Índice do trecho a mostrar; `focusNonce` muda a cada pedido. */
+    focusIndex: number;
+    focusNonce: number;
+}
 
 export interface VirtualizedTranscriptViewProps {
     /** Transcript segments to display */
@@ -36,6 +50,8 @@ export interface VirtualizedTranscriptViewProps {
     loadedCount?: number;
     onLoadMore?: () => void;
     onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+    /** Busca dentro da reunião (⌘F / Ctrl+F). */
+    find?: TranscriptFindState;
 }
 
 // Threshold for enabling virtualization (below this, use simple rendering)
@@ -52,19 +68,6 @@ function formatRecordingTime(seconds: number | undefined): string {
     return `[${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}]`;
 }
 
-// Helper function to remove filler words and repetitions
-function cleanStopWords(text: string): string {
-    const stopWords = ['uh', 'um', 'er', 'ah', 'hmm', 'hm', 'eh', 'oh'];
-
-    let cleanedText = text;
-    stopWords.forEach(word => {
-        const pattern = new RegExp(`\\b${word}\\b[,\\s]*`, 'gi');
-        cleanedText = cleanedText.replace(pattern, ' ');
-    });
-
-    return cleanedText.replace(/\s+/g, ' ').trim();
-}
-
 // Memoized transcript segment component
 const TranscriptSegment = memo(function TranscriptSegment({
     id,
@@ -76,6 +79,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     speaker,
     speakerKey,
     onRenameSpeaker,
+    findRanges,
+    currentOccurrence = -1,
 }: {
     id: string;
     timestamp: number;
@@ -86,9 +91,26 @@ const TranscriptSegment = memo(function TranscriptSegment({
     speaker?: string;
     speakerKey?: string;
     onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+    findRanges?: FindRange[];
+    /** Posição da ocorrência atual neste trecho; -1 quando ela está em outro. */
+    currentOccurrence?: number;
 }) {
     const speakerLabel = speakerDisplay(speaker);
-    const displayText = cleanStopWords(text) || (text.trim() === '' ? '[Silêncio]' : text);
+    const displayText = transcriptDisplayText(text);
+    const content = findRanges && findRanges.length > 0
+        ? splitByRanges(displayText, findRanges).map((part, index) =>
+            part.match === null ? (
+                part.text
+            ) : (
+                <mark
+                    key={index}
+                    className="find-match"
+                    data-find-current={part.match === currentOccurrence ? 'true' : undefined}
+                >
+                    {part.text}
+                </mark>
+            ))
+        : displayText;
 
     return (
         <div id={`segment-${id}`} className="mb-3">
@@ -125,10 +147,10 @@ const TranscriptSegment = memo(function TranscriptSegment({
                     )}
                     {isStreaming ? (
                         <div className="bg-muted border border-border rounded-lg px-3 py-2">
-                            <p className="text-base text-foreground leading-relaxed">{displayText}</p>
+                            <p className="text-base text-foreground leading-relaxed">{content}</p>
                         </div>
                     ) : (
-                        <p className="text-base text-foreground leading-relaxed">{displayText}</p>
+                        <p className="text-base text-foreground leading-relaxed">{content}</p>
                     )}
                 </div>
             </div>
@@ -151,6 +173,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     loadedCount = 0,
     onLoadMore,
     onRenameSpeaker,
+    find,
 }) => {
     // Create scroll ref first - shared between virtualizer and auto-scroll hook
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -250,6 +273,39 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     // Use simple rendering for small lists, virtualization for large lists
     const useVirtualization = segments.length >= VIRTUALIZATION_THRESHOLD;
 
+    // Busca no documento: leva a ocorrência atual para a área visível. Numa
+    // lista virtualizada o trecho pode nem estar no DOM; o virtualizador rola
+    // até ele e, quando ele aparece, a marca atual é centralizada.
+    const focusNonce = find?.focusNonce ?? 0;
+    const focusIndex = find?.focusIndex ?? -1;
+    useEffect(() => {
+        if (!focusNonce || focusIndex < 0 || focusIndex >= segments.length) return;
+        const scroller = scrollRef.current;
+        if (!scroller) return;
+        const segmentId = segments[focusIndex].id;
+        if (useVirtualization) {
+            virtualizer.scrollToIndex(focusIndex, { align: 'center' });
+        }
+        let frame = 0;
+        let attempts = 0;
+        const reveal = () => {
+            const mark = scroller.querySelector<HTMLElement>('mark[data-find-current="true"]');
+            const target = mark ?? scroller.querySelector<HTMLElement>(`[id="segment-${CSS.escape(segmentId)}"]`);
+            // Painel recém-mostrado (aba ou visão "Transcrição") ainda sem layout: tenta no próximo quadro.
+            if (target && target.getClientRects().length > 0) {
+                target.scrollIntoView({ block: 'center', inline: 'nearest' });
+                return;
+            }
+            if (attempts++ < 10) frame = requestAnimationFrame(reveal);
+        };
+        // Espera o virtualizador medir e desenhar os trechos da nova posição.
+        frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(reveal);
+        });
+        return () => cancelAnimationFrame(frame);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusNonce]);
+
     return (
         <div ref={scrollRef} className="flex flex-col h-full overflow-y-auto px-4 py-2">
             {/* Recording Status Bar - Sticky at top, always visible when recording */}
@@ -326,6 +382,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         speaker={segment.speaker}
                                         speakerKey={segment.speakerKey}
                                         onRenameSpeaker={onRenameSpeaker}
+                                        findRanges={find?.ranges.get(segment.id)}
+                                        currentOccurrence={find?.currentSegmentId === segment.id ? find.currentOccurrence : -1}
                                     />
                                 </div>
                             );
@@ -385,6 +443,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         speaker={segment.speaker}
                                         speakerKey={segment.speakerKey}
                                         onRenameSpeaker={onRenameSpeaker}
+                                        findRanges={find?.ranges.get(segment.id)}
+                                        currentOccurrence={find?.currentSegmentId === segment.id ? find.currentOccurrence : -1}
                                     />
                                 </motion.div>
                             );

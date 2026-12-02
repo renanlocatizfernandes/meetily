@@ -10,7 +10,7 @@ Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 | --- | --- | --- |
 | Menu bar do Mac (§4) | Menu nativo em português, na ordem padrão: Meetily Live Plus, Arquivo, Editar, Visualizar, Ir, Gravação, Janela, Ajuda. Editar e Janela usam os itens do sistema, que são os que fazem Cmd+C/V/Z funcionarem nos campos de texto. Janela lista as janelas abertas e Ajuda tem o campo de busca do macOS. "Ocultar/Mostrar Barra Lateral" e "Iniciar/Parar", "Pausar/Retomar Gravação" mudam de texto conforme o estado. | `src-tauri/src/app_menu.rs` |
 | Camada única de comandos (§18.2) | Um registro com id, nome, atalho do Mac e atalho do Windows. O menu do Mac e os atalhos do Windows/Linux executam o mesmo comando. A tela de atalhos e as dicas da barra lateral leem a mesma lista. Um teste confere que todo item do menu em Rust existe no registro. | `src/lib/appCommands.ts`, `src/hooks/useAppCommands.ts`, `tests/lib/app-commands.test.ts` |
-| Atalhos (§7) | Ajustes (⌘, / Ctrl+,), Nova reunião (⌘N / Ctrl+N, só abre a tela; não começa a gravar), Importar áudio (⌘O / Ctrl+O), Buscar (⌘F / Ctrl+F), Voltar/Avançar (⌘[ ⌘] / Alt+Setas), seções (⌘1 a ⌘5), gravação (⇧⌘R, ⇧⌘P) e tela "Atalhos de teclado" (⌘/ / Ctrl+/). A dica "⌘K" deixou de aparecer no Windows: lá aparece "Ctrl+K". | idem |
+| Atalhos (§7) | Ajustes (⌘, / Ctrl+,), Nova reunião (⌘N / Ctrl+N, só abre a tela; não começa a gravar), Importar áudio (⌘O / Ctrl+O), Buscar no documento (⌘F / Ctrl+F; ⌘G e ⇧⌘G, F3 e Shift+F3), Buscar nas reuniões (⇧⌘F / Ctrl+Shift+F), Voltar/Avançar (⌘[ ⌘] / Alt+Setas), seções (⌘1 a ⌘5), gravação (⇧⌘R, ⇧⌘P) e tela "Atalhos de teclado" (⌘/ / Ctrl+/). A dica "⌘K" deixou de aparecer no Windows: lá aparece "Ctrl+K". | idem |
 | Estado da janela (§2) | Tamanho, posição e maximizado/tela cheia são lembrados entre sessões (`tauri-plugin-window-state`), sem restaurar a janela escondida. Tamanho mínimo de 760×520. | `src-tauri/src/lib.rs`, `tauri.conf.json` |
 | Título da janela (§2) | O título mostra o conteúdo atual (nome da reunião, Agenda, Tarefas…). No Windows vem seguido de " - Meetily Live Plus". | `useWindowTitle` |
 | Menu de contexto (§6) | Antes ficava bloqueado no app inteiro em produção. Agora campos de texto e texto selecionado têm o menu do sistema (Recortar, Copiar, Colar). As demais áreas continuam sem o menu do WebView (Recarregar, Inspecionar). | `src/app/layout.tsx` |
@@ -20,6 +20,8 @@ Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 | Tamanho do texto (§9) | Visualizar > Aumentar (⌘+ / Ctrl+=), Diminuir (⌘− / Ctrl+−) e Tamanho Real (⌘0 / Ctrl+0), de 80% a 225%, salvo entre sessões. Usa o zoom do WebView, que escala texto e controles juntos. | `src/lib/zoom.ts` |
 | Alto contraste (§10) | Com os temas de contraste do Windows (`forced-colors`), controles ganham borda, o item ativo usa a cor de destaque do sistema e o foco fica com contorno de 3 px. | `globals.css` |
 | Toque (§8) | Depois de um toque, botões, itens de navegação e de menu crescem para 44 px; com mouse ou trackpad a densidade não muda. | `globals.css`, `layout.tsx`, `ui/button.tsx`, `ui/icon-button.tsx` |
+| Bandeja no Mac (§12) | Ícone monocromático (template) que o macOS adapta ao tema claro e escuro. | `src-tauri/icons/tray/`, `tray.rs` |
+| Agentes (§14) | Servidor MCP local, só leitura, por stdio: listar reuniões, buscar nas transcrições, ler resumo e transcrição. Não vem no instalador. | `meetily-mcp/`, [docs/mcp.md](mcp.md) |
 | Bandeja (§12) | Itens em português ("Iniciar Gravação", "Abrir Meetily Live Plus", "Configurações…", "Encerrar"). | `src-tauri/src/tray.rs` |
 
 ## Como foi verificado (1/dez/2026, macOS 27.2, Apple silicon)
@@ -67,7 +69,9 @@ Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 | Importar áudio | Arquivo > Importar Áudio… | ⌘O | Ctrl+O | Importar áudio (beta) | — |
 | Fechar janela | Arquivo > Fechar Janela | ⌘W | Alt+F4 (sistema) | — | — |
 | Desfazer, Refazer, Recortar, Copiar, Colar, Selecionar tudo | Editar | ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A | Ctrl+Z Ctrl+Y Ctrl+X Ctrl+C Ctrl+V Ctrl+A (WebView) | — | Campos de texto |
-| Buscar nas reuniões | Editar > Buscar nas Reuniões… | ⌘F | Ctrl+F | Buscar / Perguntar | — |
+| Buscar (no documento) | Editar > Buscar… | ⌘F | Ctrl+F | — | — |
+| Buscar próximo / anterior | Editar > Buscar Próximo / Buscar Anterior | ⌘G / ⇧⌘G | F3 / Shift+F3 | Barra de busca (setas, Enter / Shift+Enter) | — |
+| Buscar nas reuniões | Editar > Buscar nas Reuniões… | ⇧⌘F | Ctrl+Shift+F | Buscar / Perguntar | — |
 | Buscar ou perguntar (paleta) | — | ⌘K | Ctrl+K | Buscar / Perguntar | — |
 | Mostrar/ocultar barra lateral | Visualizar | ⌃⌘S | Ctrl+Shift+B | Recolher/Expandir | — |
 | Aumentar / Diminuir / Tamanho real | Visualizar | ⌘+ / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 | — | — |
@@ -91,7 +95,8 @@ Ctrl+Shift+B foi escolhido no Windows porque Ctrl+B é negrito no editor e Ctrl+
 - **Sem menu bar no Windows.** O documento permite CommandBar na página; o app usa a barra lateral para navegação e ações, e os atalhos acima. Consequência: não há access keys (Alt + letra).
 - **Barra lateral e barra superior próprias, sem Liquid Glass nem Mica.** A interface é web (Tauri); componentes nativos de toolbar e sidebar não estão disponíveis. A janela e a title bar continuam sendo as do sistema.
 - **Título da janela no Mac sem limite de 15 caracteres.** Nomes de reunião longos são cortados pelo próprio macOS.
-- **Buscar (⌘F) abre a busca nas reuniões**, não uma busca dentro do documento aberto: o app ainda não tem busca no documento.
+- **Buscar (⌘F / Ctrl+F) busca no documento só na página da reunião.** Lá abre uma barra que procura na transcrição e no resumo (sem diferenciar maiúsculas nem acentos), com contagem "3 de 12", anterior/próximo, Esc para fechar e destaque das ocorrências. Nas outras telas não há documento: ⌘F abre a busca nas reuniões, que também fica em ⇧⌘F / Ctrl+Shift+F.
+- **Limites da busca no documento.** A transcrição é procurada nos dados (a lista é virtualizada) e, ao abrir a busca, o resto da transcrição é carregado. Ordem: transcrição, depois resumo; numa janela estreita, ir a uma ocorrência troca a aba, e com "Conversa" ou "Pessoas" na frente volta para "Transcrição". Não procura nos nomes de quem fala nem nas visões "Conversa" e "Pessoas". O destaque do resumo usa a CSS Custom Highlight API; sem ela (WebView antigo) a busca conta e rola, mas não pinta. "Buscar Próximo" e "Buscar Anterior" só ficam habilitados no menu na página da reunião.
 
 ## Pendências, por prioridade
 
@@ -99,7 +104,5 @@ Ctrl+Shift+B foi escolhido no Windows porque Ctrl+B é negrito no editor e Ctrl+
 2. **Teste com VoiceOver e Narrator** e auditoria de teclado tela a tela (ordem de Tab, armadilhas de foco, anúncios de status).
 3. **Testar no Windows**: atalhos, temas de contraste, escala de texto, Snap, 2 monitores com DPI diferente.
 4. **Testar em tela de toque** (Mac com tela de toque, Windows touch).
-5. **Ícone monocromático da bandeja** (template no Mac): precisa de um ativo novo.
-6. **Medir abertura e memória** em sessão longa, com build de produção.
-7. **Busca dentro do documento** (⌘F hoje busca nas reuniões).
-8. **Exposição a agentes** (App Intents no Mac, servidor MCP no Windows), §14: opcional.
+5. **Medir abertura e memória** em sessão longa, com build de produção.
+6. **Registro para agentes do sistema**: o servidor MCP local já existe ([docs/mcp.md](mcp.md)), mas o agent connector do Windows exige empacotamento MSIX e os App Intents do Mac exigem um alvo Swift nativo.
