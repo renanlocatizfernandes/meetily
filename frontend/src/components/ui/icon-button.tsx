@@ -13,7 +13,7 @@ export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   size?: "sm" | "md"
 }
 
-/** Botão só com ícone: sempre com `aria-label`, dica e alvo de pelo menos 28 px. */
+/** Botão só com ícone: sempre com `aria-label`, dica e alvo de pelo menos 28 px (44 px depois de um toque). */
 const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ label, tooltipSide = "bottom", active = false, size = "md", className, children, type = "button", ...props }, ref) => (
     <Tooltip>
@@ -23,7 +23,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
           type={type}
           aria-label={label}
           className={cn(
-            "inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150",
+            "touch-target-square inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150",
             "hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
             "[&_svg]:size-4 [&_svg]:shrink-0",
             size === "sm" ? "h-7 w-7" : "h-8 w-8",

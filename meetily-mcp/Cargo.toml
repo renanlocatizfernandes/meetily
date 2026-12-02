@@ -1,0 +1,22 @@
+[package]
+name = "meetily-mcp"
+version = "0.1.0"
+description = "Servidor MCP local, só leitura, por stdio, para agentes consultarem as reuniões do Meetily Live Plus"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+
+# Crate separado de propósito: um binário em frontend/src-tauri/src/bin seria
+# varrido pelo tauri-cli, entraria no bundle (assinado e notarizado junto) e
+# exigiria `default-run` no pacote do app. Ver docs/mcp.md.
+
+[dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+# Mesmas versões e features do app (frontend/src-tauri), já no Cargo.lock.
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+futures-util = "0.3"
+dirs = "5.0.1"
+
+[dev-dependencies]
+tempfile = "3.3.0"

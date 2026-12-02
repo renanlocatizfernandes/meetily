@@ -38,9 +38,17 @@ import {
 import { ThemeSwitch } from '@/components/Shell/ThemeSwitch';
 import { SearchDialog } from '@/components/Shell/SearchDialog';
 import { useMeetingActions } from '@/components/Organize/MeetingActions';
-import { GROUP_BY_LABELS, meetingMatchesQuery, type GroupBy, type MeetingOrg } from '@/lib/organize';
+import { GROUP_BY_LABELS, meetingMatchesQuery, plainMeetingOrg, type GroupBy, type MeetingOrg } from '@/lib/organize';
+import { saveMeetingFile, sendMeetingToObsidianNow } from '@/components/MeetingDetails/ExportMenuItems';
 import Logo from '../Logo';
 import { formatElapsed } from '@/lib/elapsed';
+import { toast } from 'sonner';
+import { zoomIn, zoomOut, zoomReset } from '@/lib/zoom';
+import { invoke } from '@tauri-apps/api/core';
+import { KeyboardShortcutsDialog } from '@/components/Shell/KeyboardShortcutsDialog';
+import { useAppCommands, useIsMac, useWindowTitle } from '@/hooks/useAppCommands';
+import { getDocumentFind } from '@/lib/documentFind';
+import { shortcutFor, WEBSITE_URL } from '@/lib/appCommands';
 
 const GROUP_BY_OPTIONS: GroupBy[] = ['date', 'client', 'category'];
 
@@ -103,6 +111,8 @@ const Sidebar: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<{ kind: 'client' | 'category' | 'pinned'; value: string } | null>(null);
   const [searchDialogOpen, setSearchDialogOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const isMac = useIsMac();
 
   const isHomePage = pathname === '/';
   const isMeetingPage = pathname?.includes('/meeting-details') ?? false;
@@ -145,17 +155,113 @@ const Sidebar: React.FC = () => {
     };
   }, [router]);
 
-  // ⌘K / Ctrl+K abre Buscar / Perguntar
+  // Reunião aberta, alvo do menu Reunião (mesma regra do destaque na lista).
+  const activeId = isMeetingPage ? currentMeeting?.id ?? null : null;
+  const openMeetingRow = useMemo<MeetingOrg | null>(() => {
+    if (!activeId || activeId.startsWith('intro-call')) return null;
+    return organizedMeetings.find((meeting) => meeting.id === activeId)
+      ?? plainMeetingOrg(activeId, currentMeeting?.title ?? '');
+  }, [activeId, organizedMeetings, currentMeeting?.title]);
+  const titleBusy = openMeetingRow ? actions.busyIds.has(openMeetingRow.id) : false;
+
+  /** Executa a ação do menu de contexto sobre a reunião aberta, se houver. */
+  const onOpenMeeting = (action: (meeting: MeetingOrg) => void) => () => {
+    if (openMeetingRow) action(openMeetingRow);
+  };
+
+  // Comandos do app: menu bar do Mac, atalhos no Windows/Linux e ⌘K / Ctrl+K
+  // (src/lib/appCommands.ts). Mesmas ações dos botões desta barra.
+  const openSearch = useCallback(() => setSearchDialogOpen(true), []);
+  useAppCommands({
+    settings: goToSettings,
+    // ⌘N só abre uma reunião nova, como o botão. Gravar fica em ⇧⌘R e no botão Gravar.
+    new_meeting: startNewMeeting,
+    toggle_recording: () => (isRecording ? router.push('/') : handleRecordingToggle()),
+    import_audio: () => openImportDialog(),
+    // ⌘F / Ctrl+F: no documento aberto (página da reunião registra a busca);
+    // sem documento, busca nas reuniões. ⇧⌘F / Ctrl+Shift+F: sempre nas reuniões.
+    find: () => {
+      const documentFind = getDocumentFind();
+      if (documentFind) documentFind.open();
+      else openSearch();
+    },
+    find_next: () => getDocumentFind()?.next(),
+    find_previous: () => getDocumentFind()?.previous(),
+    search: openSearch,
+    command_palette: openSearch,
+    toggle_sidebar: toggleCollapse,
+    zoom_in: zoomIn,
+    zoom_out: zoomOut,
+    zoom_reset: zoomReset,
+    go_meetings: () => router.push('/'),
+    go_agenda: () => router.push('/agenda'),
+    go_tasks: () => router.push('/tasks'),
+    go_clients: () => router.push('/clients'),
+    go_ask: () => {
+      if (toggles.meetingSearch) router.push('/ask');
+      else toast.info('Perguntar às reuniões está desligado', {
+        description: 'Ligue o recurso em Configurações para usar.',
+      });
+    },
+    back: () => router.back(),
+    forward: () => window.history.forward(),
+    shortcuts: () => setShortcutsOpen(true),
+    website: () => {
+      invoke('open_external_url', { url: WEBSITE_URL }).catch((error) =>
+        console.error('[Sidebar] Falha ao abrir o site:', error),
+      );
+    },
+    feedback: goToFeedback,
+    // Menu Reunião: as mesmas ações do menu de contexto (MeetingMenuItems) e do
+    // menu "Mais ações" da reunião (ExportMenuItems), sobre a reunião aberta.
+    rename_meeting: onOpenMeeting(actions.rename),
+    classify_meeting: onOpenMeeting((meeting) => {
+      if (organizeAvailable) actions.classify(meeting);
+    }),
+    auto_title_meeting: onOpenMeeting((meeting) => {
+      if (organizeAvailable && !actions.busyIds.has(meeting.id)) void actions.autoTitle(meeting);
+    }),
+    toggle_pin_meeting: onOpenMeeting((meeting) => {
+      if (organizeAvailable) void actions.togglePin(meeting);
+    }),
+    export_meeting_txt: onOpenMeeting((meeting) => void saveMeetingFile(meeting.id, 'txt')),
+    export_meeting_md: onOpenMeeting((meeting) => void saveMeetingFile(meeting.id, 'md')),
+    export_meeting_obsidian: onOpenMeeting((meeting) => {
+      void sendMeetingToObsidianNow(meeting.id, () => router.push('/settings?tab=integrations'));
+    }),
+    delete_meeting: onOpenMeeting(actions.remove),
+  });
+
+  // Itens do menu Reunião: habilitados só com uma reunião aberta; "Fixar" ou "Desafixar".
+  // Também liga Buscar Próximo/Anterior do menu Editar na página da reunião.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setSearchDialogOpen(true);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    invoke('set_app_menu_meeting', {
+      open: openMeetingRow !== null,
+      organize: organizeAvailable,
+      pinned: openMeetingRow?.pinned ?? false,
+      busy: titleBusy,
+      // Editar > Buscar Próximo/Anterior: só com a busca no documento da reunião.
+      find: isMeetingPage,
+    }).catch(() => {});
+  }, [openMeetingRow, organizeAvailable, titleBusy, isMeetingPage]);
+
+  // O item "Ocultar/Mostrar Barra Lateral" do menu Visualizar segue o estado real.
+  useEffect(() => {
+    invoke('set_app_menu_sidebar', { collapsed: isCollapsed }).catch(() => {});
+  }, [isCollapsed]);
+
+  // Título da janela = conteúdo atual
+  const windowTitle = isMeetingPage || pathname?.startsWith('/notes/')
+    ? currentMeeting?.title || 'Reunião'
+    : isHomePage ? (isRecording ? 'Gravando' : 'Nova reunião')
+    : isAgendaPage ? 'Agenda'
+    : isTasksPage ? 'Tarefas'
+    : isClientsPage ? 'Clientes'
+    : isAskPage ? 'Perguntar'
+    : isSettingsPage ? (isMac ? 'Ajustes' : 'Configurações')
+    : isFeedbackPage ? 'Comentários'
+    : null;
+  useWindowTitle(windowTitle);
 
   // Busca no texto das transcrições enquanto a pessoa digita
   const handleSearchChange = useCallback(async (value: string) => {
@@ -208,7 +314,6 @@ const Sidebar: React.FC = () => {
     }
   }, [activeFilter, filterChips]);
 
-  const activeId = isMeetingPage ? currentMeeting?.id ?? null : null;
   const hasFilter = trimmedQuery !== '' || activeFilter !== null;
 
   const recordingLabel = isRecording
@@ -246,6 +351,7 @@ const Sidebar: React.FC = () => {
     <>
       {dialogs}
       <SearchDialog open={searchDialogOpen} onOpenChange={setSearchDialogOpen} onOpenMeeting={openMeeting} />
+      <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} mac={isMac} />
     </>
   );
 
@@ -270,7 +376,7 @@ const Sidebar: React.FC = () => {
         >
           <Plus />
         </IconButton>
-        <IconButton label="Buscar ou perguntar (⌘K)" tooltipSide="right" onClick={() => setSearchDialogOpen(true)}>
+        <IconButton label={`Buscar ou perguntar (${shortcutFor('command_palette', isMac)})`} tooltipSide="right" onClick={() => setSearchDialogOpen(true)}>
           <Search />
         </IconButton>
         {toggles.meetingSearch && (
@@ -377,16 +483,17 @@ const Sidebar: React.FC = () => {
           <NavItem
             icon={<NotebookText />}
             label="Reuniões"
+            shortcut={shortcutFor('go_meetings', isMac)}
             active={isHomePage || isMeetingPage}
             onClick={() => router.push('/')}
           />
-          <NavItem icon={<CalendarDays />} label="Agenda" active={isAgendaPage} onClick={() => router.push('/agenda')} />
-          <NavItem icon={<ListChecks />} label="Tarefas" active={isTasksPage} onClick={() => router.push('/tasks')} />
-          <NavItem icon={<Building2 />} label="Clientes" active={isClientsPage} onClick={() => router.push('/clients')} />
+          <NavItem icon={<CalendarDays />} label="Agenda" shortcut={shortcutFor('go_agenda', isMac)} active={isAgendaPage} onClick={() => router.push('/agenda')} />
+          <NavItem icon={<ListChecks />} label="Tarefas" shortcut={shortcutFor('go_tasks', isMac)} active={isTasksPage} onClick={() => router.push('/tasks')} />
+          <NavItem icon={<Building2 />} label="Clientes" shortcut={shortcutFor('go_clients', isMac)} active={isClientsPage} onClick={() => router.push('/clients')} />
           <NavItem
             icon={<Search />}
             label="Buscar / Perguntar"
-            shortcut="⌘K"
+            shortcut={shortcutFor('command_palette', isMac)}
             onClick={() => setSearchDialogOpen(true)}
           />
           {toggles.meetingSearch && (
@@ -400,7 +507,7 @@ const Sidebar: React.FC = () => {
           {betaFeatures.importAndRetranscribe && (
             <NavItem icon={<Upload />} label="Importar áudio" onClick={() => openImportDialog()} />
           )}
-          <NavItem icon={<Settings />} label="Configurações" active={isSettingsPage} onClick={goToSettings} />
+          <NavItem icon={<Settings />} label="Configurações" shortcut={shortcutFor('settings', isMac)} active={isSettingsPage} onClick={goToSettings} />
         </nav>
       </div>
 

@@ -1,7 +1,7 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "Meetily Live Plus",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "identifier": "com.techfernandes.meetilylive",
     "build": {
         "frontendDist": "../out",
@@ -15,6 +15,8 @@
                 "title": "Meetily Live Plus",
                 "width": 1100,
                 "height": 700,
+                "minWidth": 760,
+                "minHeight": 520,
                 "preventOverflow": true,
                 "resizable": true,
                 "fullscreen": false,
@@ -61,6 +63,7 @@
                         "core:menu:default",
                         "core:tray:default",
                         "core:window:allow-set-title",
+                        "core:webview:allow-set-webview-zoom",
                         "store:default",
                         "notification:default",
                         "notification:allow-is-permission-granted",

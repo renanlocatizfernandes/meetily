@@ -23,6 +23,8 @@ interface UsePaginatedTranscriptsReturn {
 
     // Actions
     loadMore: () => Promise<void>;
+    /** Carrega todos os trechos que faltam (a busca no documento precisa da transcrição inteira). */
+    loadAll: () => Promise<void>;
     reset: () => void;
     refetch: () => Promise<void>;
 }
@@ -173,6 +175,37 @@ export function usePaginatedTranscripts({
         }
     }, [hasMore, meetingId, loadTranscriptsAtOffset, isLoading, isCurrentRequest]);
 
+    // Load every remaining segment in one read (same pattern as copying the transcript).
+    const loadAll = useCallback(async () => {
+        const requestId = requestIdRef.current;
+        if (!meetingId || !hasMore || isLoadingRef.current || !isCurrentRequest(requestId)) return;
+        isLoadingRef.current = true;
+        setIsLoadingMore(true);
+        try {
+            const response = await invoke<PaginatedTranscriptsResponse>('api_get_meeting_transcripts', {
+                meetingId,
+                limit: Math.max(totalCount, DEFAULT_PAGE_SIZE),
+                offset: 0,
+            });
+            if (!isCurrentRequest(requestId)) return;
+            const sorted = [...response.transcripts].sort((a, b) =>
+                (a.audio_start_time ?? 0) - (b.audio_start_time ?? 0)
+            );
+            setTranscripts(sorted);
+            setHasMore(response.has_more);
+            setTotalCount(response.total_count);
+            offsetRef.current = response.transcripts.length;
+        } catch (err) {
+            if (!isCurrentRequest(requestId)) return;
+            console.error('Failed to load all transcripts:', err);
+        } finally {
+            if (isCurrentRequest(requestId)) {
+                setIsLoadingMore(false);
+                isLoadingRef.current = false;
+            }
+        }
+    }, [meetingId, hasMore, totalCount, isCurrentRequest]);
+
     // Force refetch of data (e.g., after retranscription)
     const refetch = useCallback(async () => {
         if (!meetingId || activeMeetingIdRef.current !== meetingId) return;
@@ -219,6 +252,7 @@ export function usePaginatedTranscripts({
         loadedCount: transcripts.length,
         error,
         loadMore,
+        loadAll,
         reset,
         refetch,
     };
