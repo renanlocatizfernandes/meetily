@@ -44,6 +44,12 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 - Use Tauri path APIs for application files; do not hardcode platform-specific paths. Preserve platform permission handling.
 - Use "microphone" and "system" consistently for audio-device roles. Keep errors user-friendly and logs diagnostic without exposing private meeting content.
 
+## Desktop Requirements
+
+- UI, window, menu, keyboard, accessibility, and distribution work must follow [REQUISITOS_DESKTOP.md](REQUISITOS_DESKTOP.md) (macOS 27 / Windows 11). Use its section 19 as the PR and release checklist.
+- Current conformity, the command map, declared deviations, and open items live in [docs/conformidade-desktop.md](docs/conformidade-desktop.md). Update it when a change affects a requirement.
+- App commands have one source: [appCommands.ts](frontend/src/lib/appCommands.ts) (ids, labels, Mac and Windows shortcuts) and the macOS menu in [app_menu.rs](frontend/src-tauri/src/app_menu.rs). When you add or change a command, change both; `tests/lib/app-commands.test.ts` checks that they agree.
+
 ## Source Map
 
 | Area | Start here |
@@ -60,6 +66,7 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 | Whisper model loading and acceleration | [whisper_engine/](frontend/src-tauri/src/whisper_engine/) |
 | Parakeet model loading and inference | [parakeet_engine/](frontend/src-tauri/src/parakeet_engine/) |
 | Summary providers and orchestration | [summary/](frontend/src-tauri/src/summary/) |
+| macOS menu bar and app commands | [app_menu.rs](frontend/src-tauri/src/app_menu.rs), [appCommands.ts](frontend/src/lib/appCommands.ts), [useAppCommands.ts](frontend/src/hooks/useAppCommands.ts) |
 | Recording UI and shared frontend state | [page.tsx](frontend/src/app/page.tsx), [SidebarProvider.tsx](frontend/src/components/Sidebar/SidebarProvider.tsx), [RecordingStateContext.tsx](frontend/src/contexts/RecordingStateContext.tsx) |
 
 ## Verification and Privacy

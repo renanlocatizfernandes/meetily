@@ -29,6 +29,7 @@ import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { themeInitScript, useTheme } from '@/lib/theme'
+import { applyZoom, readZoom } from '@/lib/zoom'
 
 
 // Module-level component — stable reference across RootLayout re-renders.
@@ -98,10 +99,36 @@ export default function RootLayout({
       })
   }, [])
 
-  // Disable context menu in production
+  // Restaura o tamanho do texto escolhido (Visualizar > Aumentar/Diminuir)
+  useEffect(() => {
+    const level = readZoom();
+    if (level !== 1) applyZoom(level);
+  }, []);
+
+  // Marca a última forma de entrada (toque ou mouse). Os alvos principais crescem
+  // para 44 px só depois de um toque (globals.css), sem mudar a densidade do mouse.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const input = e.pointerType === 'touch' || e.pointerType === 'pen' ? 'touch' : 'mouse';
+      if (document.documentElement.dataset.input !== input) document.documentElement.dataset.input = input;
+    };
+    window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    return () => window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+  }, []);
+
+  // Em produção, esconde o menu de contexto do WebView (Recarregar, Inspecionar)
+  // nas áreas sem menu próprio. Campos de texto e texto selecionado mantêm o
+  // menu do sistema (Recortar, Copiar, Colar), como pede REQUISITOS_DESKTOP.md §6.
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') {
-      const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+      const handleContextMenu = (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        const editable = target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+        const selection = window.getSelection();
+        const hasSelection = !!selection && !selection.isCollapsed && selection.toString().trim() !== '';
+        if (editable || hasSelection) return;
+        e.preventDefault();
+      };
       document.addEventListener('contextmenu', handleContextMenu);
       return () => document.removeEventListener('contextmenu', handleContextMenu);
     }

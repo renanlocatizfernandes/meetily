@@ -8,7 +8,15 @@ import { TopBar } from '@/components/Shell/TopBar';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { MeetingMenuItems, useMeetingActions, type MeetingActions } from '@/components/Organize/MeetingActions';
 import type { MeetingOrg } from '@/lib/organize';
 import {
   groupByDay,
@@ -66,41 +74,76 @@ function rangeLabel(mode: AgendaMode, cursor: Date): string {
   return `${start} – ${end}`;
 }
 
-/* ---------- Grade de horas (dia e semana) ---------- */
+/** Ações de reunião (as mesmas da barra lateral) disponíveis nos itens da agenda. */
+interface MeetingMenuProps {
+  actions: MeetingActions;
+  organizeAvailable: boolean;
+}
 
-function MeetingBlock({ item, onOpen, short }: { item: AgendaItem; onOpen: (meeting: MeetingOrg) => void; short: boolean }) {
-  const { meeting } = item;
-  const detail = [timeOf(item.start), formatDuration(meeting.durationSeconds), meeting.client].filter(Boolean).join(' · ');
+/** Menu de contexto de uma reunião, com os mesmos itens do menu da barra lateral. */
+function MeetingContextMenu({ meeting, actions, organizeAvailable, children }: MeetingMenuProps & {
+  meeting: MeetingOrg;
+  children: React.ReactElement;
+}) {
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(meeting)}
-      title={`${meeting.title}\n${detail}`}
-      className={cn(
-        'flex h-full w-full overflow-hidden rounded-md border border-primary/25 bg-primary/10 px-1.5 text-left transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        short ? 'items-center gap-1.5' : 'flex-col py-1',
-      )}
-    >
-      {short ? (
-        <>
-          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
-          <span className="truncate text-[11px] font-medium">{meeting.title}</span>
-        </>
-      ) : (
-        <>
-          <span className="truncate text-xs font-medium leading-tight">{meeting.title}</span>
-          <span className="truncate text-[11px] leading-tight text-muted-foreground">{detail}</span>
-        </>
-      )}
-    </button>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent className="w-56">
+        <MeetingMenuItems
+          meeting={meeting}
+          actions={actions}
+          organizeAvailable={organizeAvailable}
+          Item={ContextMenuItem}
+          Separator={ContextMenuSeparator}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
-function HourGrid({ days, byDay, onOpen, onPickDay }: {
+/* ---------- Grade de horas (dia e semana) ---------- */
+
+function MeetingBlock({ item, onOpen, short, menu }: {
+  item: AgendaItem;
+  onOpen: (meeting: MeetingOrg) => void;
+  short: boolean;
+  menu: MeetingMenuProps;
+}) {
+  const { meeting } = item;
+  const detail = [timeOf(item.start), formatDuration(meeting.durationSeconds), meeting.client].filter(Boolean).join(' · ');
+  return (
+    <MeetingContextMenu meeting={meeting} {...menu}>
+      <button
+        type="button"
+        onClick={() => onOpen(meeting)}
+        title={`${meeting.title}\n${detail}`}
+        className={cn(
+          'flex h-full w-full overflow-hidden rounded-md border border-primary/25 bg-primary/10 px-1.5 text-left transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          short ? 'items-center gap-1.5' : 'flex-col py-1',
+        )}
+      >
+        {short ? (
+          <>
+            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
+            <span className="truncate text-[11px] font-medium">{meeting.title}</span>
+          </>
+        ) : (
+          <>
+            <span className="truncate text-xs font-medium leading-tight">{meeting.title}</span>
+            <span className="truncate text-[11px] leading-tight text-muted-foreground">{detail}</span>
+          </>
+        )}
+      </button>
+    </MeetingContextMenu>
+  );
+}
+
+function HourGrid({ days, byDay, onOpen, onPickDay, menu }: {
   days: Date[];
   byDay: Map<string, AgendaItem[]>;
   onOpen: (meeting: MeetingOrg) => void;
   onPickDay?: (day: Date) => void;
+  menu: MeetingMenuProps;
 }) {
   const todayKey = toDayKey(new Date());
   const visible = days.flatMap((day) => byDay.get(toDayKey(day)) ?? []);
@@ -180,7 +223,7 @@ function HourGrid({ days, byDay, onOpen, onPickDay }: {
                       width: `${100 / item.lanes}%`,
                     }}
                   >
-                    <MeetingBlock item={item} onOpen={onOpen} short={item.hours * HOUR_HEIGHT < 40} />
+                    <MeetingBlock item={item} onOpen={onOpen} short={item.hours * HOUR_HEIGHT < 40} menu={menu} />
                   </div>
                 ))}
               </div>
@@ -194,42 +237,46 @@ function HourGrid({ days, byDay, onOpen, onPickDay }: {
 
 /* ---------- Lista (linha do tempo e resultados da busca) ---------- */
 
-function MeetingLine({ item, people, snippet, onOpen }: {
+function MeetingLine({ item, people, snippet, onOpen, menu }: {
   item: AgendaItem;
   people: string[];
   snippet?: string;
   onOpen: (meeting: MeetingOrg) => void;
+  menu: MeetingMenuProps;
 }) {
   const { meeting } = item;
   const meta = [formatDuration(meeting.durationSeconds), meeting.client, meeting.project, meeting.category].filter(Boolean);
   return (
     <li className="relative pl-6">
       <span aria-hidden className="absolute left-[5px] top-3.5 h-2 w-2 rounded-full bg-primary ring-4 ring-background" />
-      <button
-        type="button"
-        onClick={() => onOpen(meeting)}
-        className="w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex items-baseline gap-2">
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
-          <span className="min-w-0 truncate text-sm font-medium">{meeting.title}</span>
-        </div>
-        {meta.length > 0 && <p className="mt-0.5 truncate text-xs text-muted-foreground">{meta.join(' · ')}</p>}
-        {people.length > 0 && (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">Com {people.slice(0, 6).join(', ')}{people.length > 6 ? ` e mais ${people.length - 6}` : ''}</p>
-        )}
-        {snippet && <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">“{snippet.trim()}”</p>}
-      </button>
+      <MeetingContextMenu meeting={meeting} {...menu}>
+        <button
+          type="button"
+          onClick={() => onOpen(meeting)}
+          className="w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <div className="flex items-baseline gap-2">
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
+            <span className="min-w-0 truncate text-sm font-medium">{meeting.title}</span>
+          </div>
+          {meta.length > 0 && <p className="mt-0.5 truncate text-xs text-muted-foreground">{meta.join(' · ')}</p>}
+          {people.length > 0 && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">Com {people.slice(0, 6).join(', ')}{people.length > 6 ? ` e mais ${people.length - 6}` : ''}</p>
+          )}
+          {snippet && <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">“{snippet.trim()}”</p>}
+        </button>
+      </MeetingContextMenu>
     </li>
   );
 }
 
-function DayList({ items, people, snippets, onOpen, empty }: {
+function DayList({ items, people, snippets, onOpen, empty, menu }: {
   items: AgendaItem[];
   people: Record<string, string[]>;
   snippets?: Map<string, string | undefined>;
   onOpen: (meeting: MeetingOrg) => void;
   empty: string;
+  menu: MeetingMenuProps;
 }) {
   const days = useMemo(() => {
     const grouped = groupByDay(items);
@@ -261,6 +308,7 @@ function DayList({ items, people, snippets, onOpen, empty }: {
                   people={people[item.meeting.id] ?? []}
                   snippet={snippets?.get(item.meeting.id)}
                   onOpen={onOpen}
+                  menu={menu}
                 />
               ))}
             </ul>
@@ -275,7 +323,9 @@ function DayList({ items, people, snippets, onOpen, empty }: {
 
 export function AgendaView() {
   const router = useRouter();
-  const { organizedMeetings, setCurrentMeeting, isLoadingMeetings } = useSidebar();
+  const { organizedMeetings, setCurrentMeeting, isLoadingMeetings, organizeAvailable } = useSidebar();
+  const { actions: meetingActions, dialogs: meetingDialogs } = useMeetingActions();
+  const menu: MeetingMenuProps = { actions: meetingActions, organizeAvailable };
   const [mode, setMode] = useState<AgendaMode>('week');
   const [cursor, setCursor] = useState(() => new Date());
   const [query, setQuery] = useState('');
@@ -456,9 +506,10 @@ export function AgendaView() {
           snippets={snippets}
           onOpen={openMeeting}
           empty={searching ? 'Buscando…' : `Nada encontrado para “${trimmed}”.`}
+          menu={menu}
         />
       ) : mode === 'timeline' ? (
-        <DayList items={items} people={people} onOpen={openMeeting} empty="Nenhuma reunião." />
+        <DayList items={items} people={people} onOpen={openMeeting} empty="Nenhuma reunião." menu={menu} />
       ) : (
         <HourGrid
           days={days}
@@ -468,8 +519,10 @@ export function AgendaView() {
             setCursor(day);
             changeMode('day');
           }}
+          menu={menu}
         />
       )}
+      {meetingDialogs}
     </div>
   );
 }

@@ -493,3 +493,52 @@ html [data-sonner-toaster][data-sonner-theme] {
 @media (prefers-reduced-motion: reduce) {
   .level-bar { animation: none; transform: scaleY(0.7); }
 }
+
+/* ---------- Alto contraste (REQUISITOS_DESKTOP.md §9 e §10) ----------
+   Com os temas de contraste do Windows (forced-colors), o sistema troca as cores
+   e remove fundos. Bordas e contornos mantêm visíveis os limites dos controles,
+   o item ativo e o foco. */
+@media (forced-colors: active) {
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], input, select, textarea, kbd) {
+    border: 1px solid ButtonText;
+  }
+  :where(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  [aria-current="page"],
+  [aria-selected="true"],
+  [data-state="active"],
+  [data-state="checked"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  :disabled,
+  [aria-disabled="true"] {
+    color: GrayText;
+    border-color: GrayText;
+  }
+  [role="dialog"],
+  [role="menu"],
+  [role="listbox"],
+  [data-radix-popper-content-wrapper] > * {
+    border: 1px solid CanvasText;
+  }
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* ---------- Toque (REQUISITOS_DESKTOP.md §8) ----------
+   Só depois de um toque (html[data-input="touch"], ligado em layout.tsx) os
+   alvos principais crescem para 44 px. Com mouse ou trackpad a densidade não muda. */
+html[data-input="touch"] :where(.touch-target, nav[aria-label] button, [role="menuitem"], [role="tab"]) {
+  min-height: 44px;
+}
+html[data-input="touch"] .touch-target-square {
+  min-width: 44px;
+  min-height: 44px;
+}

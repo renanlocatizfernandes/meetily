@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Loader2, Plus } from 'lucide-react';
+import { Building2, Loader2, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { TopBar } from '@/components/Shell/TopBar';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import {
   Dialog,
   DialogContent,
@@ -35,6 +42,18 @@ function splitList(text: string): string[] {
     .split(/[,\n;]/)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+/** Tira o cliente da lista (as reuniões mantêm o nome). Devolve `false` se falhou. */
+async function removeFromList(client: ClientInfo, onSaved: (clients: ClientInfo[]) => void): Promise<boolean> {
+  try {
+    onSaved(await removeClient(client.name, false));
+    toast.success('Cliente removido da lista', { description: 'As reuniões continuam com o nome, sem as regras.' });
+    return true;
+  } catch (error) {
+    toast.error('Não foi possível remover', { description: errorText(error) });
+    return false;
+  }
 }
 
 interface EditorProps {
@@ -85,11 +104,7 @@ function ClientEditor({ client, creating, others, onClose, onSaved }: EditorProp
     if (!client || busy) return;
     setBusy(true);
     try {
-      onSaved(await removeClient(client.name, false));
-      toast.success('Cliente removido da lista', { description: 'As reuniões continuam com o nome, sem as regras.' });
-      onClose();
-    } catch (error) {
-      toast.error('Não foi possível remover', { description: errorText(error) });
+      if (await removeFromList(client, onSaved)) onClose();
     } finally {
       setBusy(false);
     }
@@ -228,36 +243,49 @@ export function ClientsView() {
                 ].filter(Boolean);
                 return (
                   <li key={client.name}>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(client)}
-                      className="flex h-full w-full flex-col rounded-xl border bg-card p-4 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="min-w-0 truncate text-sm font-medium">{client.name}</span>
-                        {client.openTasks > 0 && (
-                          <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
-                            {client.openTasks === 1 ? '1 tarefa aberta' : `${client.openTasks} tarefas abertas`}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{stats.join(' · ')}</p>
-                      {(client.aliases.length > 0 || client.domains.length > 0) && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {client.aliases.map((alias) => (
-                            <span key={`a-${alias}`} className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{alias}</span>
-                          ))}
-                          {client.domains.map((domain) => (
-                            <span key={`d-${domain}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]">@{domain}</span>
-                          ))}
-                        </div>
-                      )}
-                      {client.people.length > 0 && (
-                        <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                          {client.people.slice(0, 8).join(', ')}{client.people.length > 8 ? ` e mais ${client.people.length - 8}` : ''}
-                        </p>
-                      )}
-                    </button>
+                    <ContextMenu>
+                      <ContextMenuTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(client)}
+                          className="flex h-full w-full flex-col rounded-xl border bg-card p-4 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 truncate text-sm font-medium">{client.name}</span>
+                            {client.openTasks > 0 && (
+                              <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                                {client.openTasks === 1 ? '1 tarefa aberta' : `${client.openTasks} tarefas abertas`}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{stats.join(' · ')}</p>
+                          {(client.aliases.length > 0 || client.domains.length > 0) && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {client.aliases.map((alias) => (
+                                <span key={`a-${alias}`} className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{alias}</span>
+                              ))}
+                              {client.domains.map((domain) => (
+                                <span key={`d-${domain}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]">@{domain}</span>
+                              ))}
+                            </div>
+                          )}
+                          {client.people.length > 0 && (
+                            <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+                              {client.people.slice(0, 8).join(', ')}{client.people.length > 8 ? ` e mais ${client.people.length - 8}` : ''}
+                            </p>
+                          )}
+                        </button>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent className="w-56">
+                        <ContextMenuItem onSelect={() => setEditing(client)}>
+                          <Pencil /> Editar
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem destructive onSelect={() => void removeFromList(client, setClients)}>
+                          Remover da lista
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
                   </li>
                 );
               })}

@@ -37,6 +37,7 @@ pub(crate) use perf_trace;
 
 // Declare audio module
 pub mod analytics;
+pub mod app_menu;
 pub mod assist_plus;
 pub mod auto_record;
 pub mod autopilot;
@@ -589,6 +590,19 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // Lembra tamanho, posição e estado da janela principal entre sessões
+        // (REQUISITOS_DESKTOP.md §2). O assistente ao vivo cuida da própria posição.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["live-assist"])
+                // Sem VISIBLE: fechar esconde a janela na bandeja, e ela não
+                // pode voltar escondida na próxima abertura.
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -652,6 +666,12 @@ pub fn run() {
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
                 log::error!("Failed to create system tray: {}", e);
+            }
+
+            // Menu bar nativo em português (só macOS; ver app_menu.rs)
+            #[cfg(target_os = "macos")]
+            if let Err(e) = app_menu::install(_app.handle()) {
+                log::error!("Failed to install app menu: {}", e);
             }
 
             // Initialize notification system with proper defaults
@@ -760,6 +780,9 @@ pub fn run() {
             read_audio_file,
             save_transcript,
             doodle::doodle_sync,
+            app_menu::set_app_menu_sidebar,
+            app_menu::set_app_menu_meeting,
+            app_menu::run_app_command,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

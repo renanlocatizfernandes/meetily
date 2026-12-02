@@ -1,0 +1,105 @@
+# Conformidade com os requisitos desktop (macOS 27 / Windows 11)
+
+Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/dez/2026, branch `feature/requisitos-desktop`, versão 1.3.0.
+
+Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
+
+## O que mudou nesta rodada
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Menu bar do Mac (§4) | Menu nativo em português, na ordem padrão: Meetily Live Plus, Arquivo, Editar, Visualizar, Ir, Gravação, Janela, Ajuda. Editar e Janela usam os itens do sistema, que são os que fazem Cmd+C/V/Z funcionarem nos campos de texto. Janela lista as janelas abertas e Ajuda tem o campo de busca do macOS. "Ocultar/Mostrar Barra Lateral" e "Iniciar/Parar", "Pausar/Retomar Gravação" mudam de texto conforme o estado. | `src-tauri/src/app_menu.rs` |
+| Camada única de comandos (§18.2) | Um registro com id, nome, atalho do Mac e atalho do Windows. O menu do Mac e os atalhos do Windows/Linux executam o mesmo comando. A tela de atalhos e as dicas da barra lateral leem a mesma lista. Um teste confere que todo item do menu em Rust existe no registro. | `src/lib/appCommands.ts`, `src/hooks/useAppCommands.ts`, `tests/lib/app-commands.test.ts` |
+| Atalhos (§7) | Ajustes (⌘, / Ctrl+,), Nova reunião (⌘N / Ctrl+N, só abre a tela; não começa a gravar), Importar áudio (⌘O / Ctrl+O), Buscar (⌘F / Ctrl+F), Voltar/Avançar (⌘[ ⌘] / Alt+Setas), seções (⌘1 a ⌘5), gravação (⇧⌘R, ⇧⌘P) e tela "Atalhos de teclado" (⌘/ / Ctrl+/). A dica "⌘K" deixou de aparecer no Windows: lá aparece "Ctrl+K". | idem |
+| Estado da janela (§2) | Tamanho, posição e maximizado/tela cheia são lembrados entre sessões (`tauri-plugin-window-state`), sem restaurar a janela escondida. Tamanho mínimo de 760×520. | `src-tauri/src/lib.rs`, `tauri.conf.json` |
+| Título da janela (§2) | O título mostra o conteúdo atual (nome da reunião, Agenda, Tarefas…). No Windows vem seguido de " - Meetily Live Plus". | `useWindowTitle` |
+| Menu de contexto (§6) | Antes ficava bloqueado no app inteiro em produção. Agora campos de texto e texto selecionado têm o menu do sistema (Recortar, Copiar, Colar). As demais áreas continuam sem o menu do WebView (Recarregar, Inspecionar). | `src/app/layout.tsx` |
+| Idioma do sistema (§4) | `Info.plist` declara pt-BR, para que os itens que o macOS acrescenta sozinho (Ferramentas de Escrita, Emoji e Símbolos, Preenchimento Automático, opções de janela) e os painéis do sistema apareçam em português. | `src-tauri/Info.plist` |
+| Menu Reunião (§4) | Novo menu entre Ir e Gravação: Renomear…, Classificar…, Gerar Título Automático, Fixar/Desafixar, Exportar em Texto/Markdown, Enviar ao Obsidian e Excluir…, sempre sobre a reunião aberta e com o mesmo código do menu de contexto. Sem reunião aberta, os itens ficam desabilitados. F2 renomeia no Windows. | `app_menu.rs`, `Sidebar/index.tsx`, `MeetingDetails/ExportMenuItems.tsx` |
+| Menus de contexto (§6) | Tarefas (Concluir/Reabrir, Editar, Mover para…, Excluir), clientes (Editar, Remover da lista) e reuniões na agenda (o mesmo menu da barra lateral). Cada item chama o handler do controle que já existia na tela. | `Tasks/TaskList.tsx`, `Clients/ClientsView.tsx`, `Agenda/AgendaView.tsx` |
+| Tamanho do texto (§9) | Visualizar > Aumentar (⌘+ / Ctrl+=), Diminuir (⌘− / Ctrl+−) e Tamanho Real (⌘0 / Ctrl+0), de 80% a 225%, salvo entre sessões. Usa o zoom do WebView, que escala texto e controles juntos. | `src/lib/zoom.ts` |
+| Alto contraste (§10) | Com os temas de contraste do Windows (`forced-colors`), controles ganham borda, o item ativo usa a cor de destaque do sistema e o foco fica com contorno de 3 px. | `globals.css` |
+| Toque (§8) | Depois de um toque, botões, itens de navegação e de menu crescem para 44 px; com mouse ou trackpad a densidade não muda. | `globals.css`, `layout.tsx`, `ui/button.tsx`, `ui/icon-button.tsx` |
+| Bandeja (§12) | Itens em português ("Iniciar Gravação", "Abrir Meetily Live Plus", "Configurações…", "Encerrar"). | `src-tauri/src/tray.rs` |
+
+## Como foi verificado (1/dez/2026, macOS 27.2, Apple silicon)
+
+- `cargo check --features metal` e `pnpm exec tsc --noEmit` sem erros. `bun test tests/`: 142 testes passando, 5 deles novos (`app-commands.test.ts`). Lint não rodou: `pnpm lint` (`next lint`) pede configuração e o ESLint não está instalado no projeto.
+- App rodando em modo dev: o menu bar aparece em português, na ordem acima. Clicados pelo menu: Ir > Agenda e Tarefas, Visualizar > Ocultar/Mostrar Barra Lateral (o texto do item muda), Ajuda > Atalhos de Teclado (a tela mostra ⌘1, ⌃⌘S etc.) e Ajustes… O título da janela acompanhou a tela ("Nova reunião", "Tarefas", "Ajustes").
+- Ainda não verificados:
+  - atalhos e build no Windows (não havia máquina Windows nesta rodada). O `Cargo.lock` foi re-resolvido ao adicionar o plugin de estado da janela: nenhuma versão de pacote mudou, mas cerca de dez pacotes passaram a apontar para outras versões de `windows-sys` e `socket2`, o que muda o que o build do Windows compila;
+  - Ir > Voltar/Avançar (a leitura do teste atrasou e não confirmou);
+  - menu Reunião com uma reunião aberta (sem reunião aberta, todos os itens aparecem desabilitados, como esperado) e o efeito visual de Aumentar/Diminuir: o menu aparece, mas a tela ficou bloqueada antes da captura;
+  - menus de contexto de tarefas, clientes e agenda, alto contraste e alvos de toque no app;
+  - Cmd+C/V/Z em campo de texto com o menu novo;
+  - menu de contexto liberado em campos e seleção (só vale no build de produção);
+  - restauração de tamanho e posição depois de encerrar e abrir de novo;
+  - itens de gravação do menu durante uma gravação real;
+  - o pt-BR do `Info.plist`, que só aparece no app empacotado.
+
+## Critérios de aceite (§19)
+
+| Critério | Estado | Observação |
+| --- | --- | --- |
+| Mac: menu bar completo na ordem padrão, com Visualizar e Janela; todo comando da toolbar está no menu | 🟡 | Menu completo, com o menu Reunião. Ficam de fora: "Desfazer [ação]" com o nome da ação (o item predefinido não permite), "Abrir no Obsidian" e copiar a transcrição/abrir a pasta da reunião, que são botões do painel da transcrição. |
+| Windows: title bar com área de arraste correta, Snap Layouts, Mica e estado inativo | 🟡 | Title bar nativa (decorations: true), então arraste, Snap e estado inativo vêm do sistema. Sem Mica: o fundo da interface web é opaco. |
+| Janela redimensiona sem quebrar, lembra tamanho/posição/estado, 2 monitores com DPI diferente | 🟡 | Estado lembrado e tamanho mínimo definidos nesta rodada. Falta testar em 2 monitores com DPI diferente e com monitor desconectado. |
+| 100% operável por teclado, foco visível, atalhos padrão funcionando e mostrados | 🟡 | Foco visível global já existia (`globals.css`). Atalhos padrão nesta rodada. Falta auditar a ordem de Tab e armadilhas de foco em todas as telas. Windows: sem access keys (Alt + letra), porque não há MenuBar. |
+| Menu de contexto em todo item selecionável; ações também em menu | 🟡 | Reuniões (lista e agenda), tarefas e clientes têm menu de contexto, e as ações de reunião estão no menu bar. Ainda não conferido no app: clique direito, Shift+F10 e foco. |
+| Arrastar e soltar dentro do app e com Finder/Explorer, com alternativa sem arrasto | 🟡 | Soltar arquivo de áudio na janela importa (recurso beta), com alternativa por Arquivo > Importar Áudio. Não há arrastar para dentro do app (reordenar) nem para fora (exportar arrastando). |
+| Autosave, recuperação após falha e desfazer em múltiplos níveis | 🟡 | Recuperação de gravação interrompida existe (`TranscriptRecovery`). O editor de resumo tem desfazer. Falta conferir desfazer ao apagar reunião, tarefa e cliente. |
+| Temas claro, escuro e alto contraste; texto até 225% sem cortar | 🟡 | Claro e escuro seguem o sistema. Regras de `forced-colors` e zoom até 225% feitos nesta rodada; falta testar com os temas de contraste do Windows e com a escala de texto do sistema. |
+| Testado com VoiceOver e Narrator | ❌ | Não testado. |
+| Toque funciona nas ações principais | 🟡 | Alvos crescem para 44 px depois de um toque. Não testado em tela de toque. |
+| Estados carregando, vazio, erro, offline definidos | 🟡 | Lista vazia e erros de gravação têm mensagens. Falta revisão tela a tela. |
+| Mac: arm64 nativo, assinado e notarizado | ✅ | `scripts/release/mac.sh`: alvo aarch64, Developer ID, notarização e verificação com `spctl`. |
+| Windows: binários assinados (Trusted Root/Artifact Signing), passam no Smart App Control | ❌ | `scripts/release/windows.sh` só assina o pacote do atualizador (minisign). Sem Authenticode, o SmartScreen e o Smart App Control vão barrar o instalador. Precisa de conta no Artifact Signing ou certificado de CA. |
+| Abertura < 2 s, UI nunca trava, memória estável | ❌ | Não medido. |
+| Testes automatizados de UI e acessibilidade no CI | ❌ | Há testes de unidade (`bun test`), sem testes de UI nem de acessibilidade. Regra do repositório: sem CI pago; rodar localmente ou no hook `pre-push`. |
+
+## Mapa de comandos (§18.2)
+
+| Comando | Menu (Mac) | Atalho Mac | Atalho Windows | Barra lateral | Menu de contexto |
+| --- | --- | --- | --- | --- | --- |
+| Ajustes / Configurações | Meetily Live Plus > Ajustes… | ⌘, | Ctrl+, | Configurações | — |
+| Verificar atualizações | Meetily Live Plus > Verificar Atualizações… | — | — | — | Bandeja |
+| Nova reunião | Arquivo > Nova Reunião | ⌘N | Ctrl+N | Nova reunião | — |
+| Importar áudio | Arquivo > Importar Áudio… | ⌘O | Ctrl+O | Importar áudio (beta) | — |
+| Fechar janela | Arquivo > Fechar Janela | ⌘W | Alt+F4 (sistema) | — | — |
+| Desfazer, Refazer, Recortar, Copiar, Colar, Selecionar tudo | Editar | ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A | Ctrl+Z Ctrl+Y Ctrl+X Ctrl+C Ctrl+V Ctrl+A (WebView) | — | Campos de texto |
+| Buscar nas reuniões | Editar > Buscar nas Reuniões… | ⌘F | Ctrl+F | Buscar / Perguntar | — |
+| Buscar ou perguntar (paleta) | — | ⌘K | Ctrl+K | Buscar / Perguntar | — |
+| Mostrar/ocultar barra lateral | Visualizar | ⌃⌘S | Ctrl+Shift+B | Recolher/Expandir | — |
+| Aumentar / Diminuir / Tamanho real | Visualizar | ⌘+ / ⌘− / ⌘0 | Ctrl+= / Ctrl+− / Ctrl+0 | — | — |
+| Renomear, Classificar, Gerar título, Fixar, Exportar, Obsidian, Excluir | Reunião | — | F2 (Renomear) | Página da reunião (Mais ações) | Lista e agenda |
+| Tela cheia | Visualizar > Entrar em Tela Cheia | ⌃⌘F (sistema) | F11 não tratado | — | — |
+| Reuniões, Agenda, Tarefas, Clientes, Perguntar | Ir | ⌘1 a ⌘5 | Ctrl+1 a Ctrl+5 | Itens de navegação | — |
+| Voltar / Avançar | Ir | ⌘[ / ⌘] | Alt+Esquerda / Alt+Direita | — | — |
+| Iniciar/parar gravação | Gravação | ⇧⌘R | Ctrl+Shift+R | Gravar / Parar | Bandeja |
+| Pausar/retomar gravação | Gravação | ⇧⌘P | Ctrl+Shift+P | Controles da gravação | Bandeja |
+| Assistente ao vivo | — | ⇧⌘L (global, configurável) | Ctrl+Shift+L | — | — |
+| Atalhos de teclado | Ajuda > Atalhos de Teclado | ⌘/ | Ctrl+/ | — | — |
+| Site / Enviar comentários | Ajuda | — | — | Comentários | — |
+| Minimizar, Zoom, Trazer todas para a frente | Janela | ⌘M | sistema | — | — |
+| Encerrar | Meetily Live Plus > Encerrar | ⌘Q | Encerrar na bandeja | — | Bandeja |
+
+Ctrl+Shift+B foi escolhido no Windows porque Ctrl+B é negrito no editor e Ctrl+Shift+L é o atalho global do assistente ao vivo.
+
+## Desvios declarados
+
+- **Fechar a janela esconde na bandeja, nos dois sistemas.** O app é declarado como app de bandeja: grava em segundo plano e tem gravação automática. Encerrar fica no menu do app (⌘Q) e na bandeja. No Mac isso já é o padrão para app que continua aberto.
+- **Sem menu bar no Windows.** O documento permite CommandBar na página; o app usa a barra lateral para navegação e ações, e os atalhos acima. Consequência: não há access keys (Alt + letra).
+- **Barra lateral e barra superior próprias, sem Liquid Glass nem Mica.** A interface é web (Tauri); componentes nativos de toolbar e sidebar não estão disponíveis. A janela e a title bar continuam sendo as do sistema.
+- **Título da janela no Mac sem limite de 15 caracteres.** Nomes de reunião longos são cortados pelo próprio macOS.
+- **Buscar (⌘F) abre a busca nas reuniões**, não uma busca dentro do documento aberto: o app ainda não tem busca no documento.
+
+## Pendências, por prioridade
+
+1. **Assinar os binários do Windows** (Artifact Signing ou certificado de CA, RSA). Sem isso o Smart App Control bloqueia a instalação. Decisão de 1/dez/2026: fica para depois.
+2. **Teste com VoiceOver e Narrator** e auditoria de teclado tela a tela (ordem de Tab, armadilhas de foco, anúncios de status).
+3. **Testar no Windows**: atalhos, temas de contraste, escala de texto, Snap, 2 monitores com DPI diferente.
+4. **Testar em tela de toque** (Mac com tela de toque, Windows touch).
+5. **Ícone monocromático da bandeja** (template no Mac): precisa de um ativo novo.
+6. **Medir abertura e memória** em sessão longa, com build de produção.
+7. **Busca dentro do documento** (⌘F hoje busca nas reuniões).
+8. **Exposição a agentes** (App Intents no Mac, servidor MCP no Windows), §14: opcional.
