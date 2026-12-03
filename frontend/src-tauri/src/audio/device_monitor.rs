@@ -9,7 +9,9 @@ use log::{debug, info, warn, error};
 #[cfg(target_os = "macos")]
 use cidre::{core_audio as ca, os};
 
-use super::devices::{AudioDevice, list_audio_devices};
+use super::devices::AudioDevice;
+#[cfg(not(target_os = "macos"))]
+use super::devices::list_audio_devices;
 
 /// Device monitoring events
 #[derive(Debug, Clone)]
@@ -163,6 +165,46 @@ fn register_device_change_listeners(
     Some(DeviceChangeListenerGuard { data_ptr })
 }
 
+/// Names of the audio devices macOS has right now, for the presence check.
+///
+/// `list_audio_devices()` goes through cpal's `input_devices()` and
+/// `output_devices()`, which ask every device for its supported configs; in
+/// cpal 0.15 that opens and closes an AUHAL unit per device (27 per call on a
+/// typical Mac with a Bluetooth headset). Done every few seconds during a
+/// recording, that churn lands on coreaudiod and on the Bluetooth link. The
+/// monitor only needs the names, and `devices()` + `name()` read them as plain
+/// Core Audio properties. The names are the same strings cpal reports in
+/// `list_audio_devices()`, which is what the monitored names come from.
+#[cfg(target_os = "macos")]
+fn current_device_names() -> Result<Vec<AudioDevice>> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    use super::devices::DeviceType;
+
+    let host = cpal::default_host();
+    let mut devices: Vec<AudioDevice> = Vec::new();
+    for device in host.devices()? {
+        if let Ok(name) = device.name() {
+            if !devices.iter().any(|d| d.name == name) {
+                // The type is not used by the presence check outside Linux.
+                devices.push(AudioDevice::new(name, DeviceType::Output));
+            }
+        }
+    }
+    Ok(devices)
+}
+
+/// How long the monitor waits between checks when every tracked device is present.
+///
+/// On macOS the Core Audio listener wakes the loop as soon as a device is added or
+/// removed, so the timer is only a safety net. Elsewhere the timer is the only signal.
+fn healthy_check_interval() -> Duration {
+    if cfg!(target_os = "macos") {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_secs(2)
+    }
+}
+
 /// Audio device monitor that detects disconnects and reconnects
 pub struct AudioDeviceMonitor {
     monitor_handle: Option<JoinHandle<()>>,
@@ -285,7 +327,7 @@ impl AudioDeviceMonitor {
         device_update_mailbox: Arc<std::sync::Mutex<Option<(String, Option<String>)>>>,
     ) {
         let mut last_device_list = Vec::new();
-        let check_interval = Duration::from_secs(2); // Poll every 2 seconds
+        let mut check_interval = healthy_check_interval();
 
         #[cfg(target_os = "macos")]
         let _listener_guard = register_device_change_listeners(device_change_notify.clone());
@@ -307,7 +349,11 @@ impl AudioDeviceMonitor {
             }
 
             // Get current device list
-            let current_devices = match list_audio_devices().await {
+            #[cfg(target_os = "macos")]
+            let listed = current_device_names();
+            #[cfg(not(target_os = "macos"))]
+            let listed = list_audio_devices().await;
+            let current_devices = match listed {
                 Ok(devices) => devices,
                 Err(e) => {
                     error!("Failed to list audio devices: {}", e);
@@ -411,17 +457,18 @@ impl AudioDeviceMonitor {
                 }
             }
 
-            // Adjust check interval based on device states
-            // If any device is missing, check more frequently
+            // A missing device is counted toward its disconnect threshold every
+            // 2 seconds; otherwise the healthy interval applies.
             let has_missing = monitored_devices.iter().any(|d| d.consecutive_missing > 0);
             let next_interval = if has_missing {
-                Duration::from_secs(2) // Fast polling when device missing
+                Duration::from_secs(2)
             } else {
-                Duration::from_secs(5) // Slower polling when all devices present
+                healthy_check_interval()
             };
 
             if next_interval != check_interval {
                 debug!("Adjusting monitor interval to {:?}", next_interval);
+                check_interval = next_interval;
             }
         }
     }

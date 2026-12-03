@@ -9,11 +9,15 @@ module.exports = {
   theme: {
   	extend: {
   		fontFamily: {
+  			// Fonte do sistema em cada plataforma: SF Pro no macOS e Segoe UI
+  			// Variable no Windows 11 (com Segoe UI como reserva no Windows 10).
   			sans: [
+  				'system-ui',
   				'-apple-system',
   				'BlinkMacSystemFont',
   				'"SF Pro Text"',
-  				'Inter',
+  				'"Segoe UI Variable Text"',
+  				'"Segoe UI Variable"',
   				'"Segoe UI"',
   				'Roboto',
   				'"Helvetica Neue"',

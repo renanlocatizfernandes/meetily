@@ -18,6 +18,9 @@ struct AudioData {
 /// to minimize memory usage and enable crash recovery
 pub struct IncrementalAudioSaver {
     checkpoint_buffer: Vec<AudioData>,
+    /// Samples held in `checkpoint_buffer`, kept as a running count so a new
+    /// chunk does not re-sum the whole 30 s buffer.
+    buffered_samples: usize,
     checkpoint_interval_samples: usize,  // 30s at 48kHz = 1,440,000 samples
     checkpoint_count: u32,
     checkpoints_dir: PathBuf,
@@ -41,6 +44,7 @@ impl IncrementalAudioSaver {
 
         Ok(Self {
             checkpoint_buffer: Vec::new(),
+            buffered_samples: 0,
             checkpoint_interval_samples: sample_rate as usize * 30, // 30 seconds
             checkpoint_count: 0,
             checkpoints_dir,
@@ -57,18 +61,14 @@ impl IncrementalAudioSaver {
             // sample_rate: chunk.sample_rate,
         };
 
+        self.buffered_samples += audio_data.data.len();
         self.checkpoint_buffer.push(audio_data);
 
-        // Calculate total samples in buffer
-        let total_samples: usize = self.checkpoint_buffer
-            .iter()
-            .map(|c| c.data.len())
-            .sum();
-
         // Save checkpoint when buffer reaches threshold (30 seconds)
-        if total_samples >= self.checkpoint_interval_samples {
+        if self.buffered_samples >= self.checkpoint_interval_samples {
             self.save_checkpoint()?;
             self.checkpoint_buffer.clear();
+            self.buffered_samples = 0;
         }
 
         Ok(())
@@ -77,11 +77,10 @@ impl IncrementalAudioSaver {
     /// Save current buffer as a checkpoint file
     fn save_checkpoint(&mut self) -> Result<()> {
         // Concatenate all chunks in buffer
-        let audio_data: Vec<f32> = self.checkpoint_buffer
-            .iter()
-            .flat_map(|c| &c.data)
-            .cloned()
-            .collect();
+        let mut audio_data: Vec<f32> = Vec::with_capacity(self.buffered_samples);
+        for chunk in &self.checkpoint_buffer {
+            audio_data.extend_from_slice(&chunk.data);
+        }
 
         if audio_data.is_empty() {
             warn!("Attempted to save empty checkpoint, skipping");
@@ -122,6 +121,7 @@ impl IncrementalAudioSaver {
             info!("Saving final checkpoint with remaining {} chunks", self.checkpoint_buffer.len());
             self.save_checkpoint()?;
             self.checkpoint_buffer.clear();
+            self.buffered_samples = 0;
         }
 
         if self.checkpoint_count == 0 {

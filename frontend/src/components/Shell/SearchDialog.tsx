@@ -49,9 +49,7 @@ export function SearchDialog({ open, onOpenChange, onOpenMeeting }: SearchDialog
       void searchTranscripts(trimmed);
     }, 250);
     return () => clearTimeout(timer);
-    // searchTranscripts muda de identidade a cada render do provedor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmed, open]);
+  }, [trimmed, open, searchTranscripts]);
 
   const results = useMemo(() => {
     if (!trimmed) return organizedMeetings.slice(0, 8).map((meeting) => ({ meeting, snippet: null as string | null }));

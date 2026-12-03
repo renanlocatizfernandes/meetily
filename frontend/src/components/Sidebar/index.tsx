@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   CalendarDays,
@@ -263,14 +263,27 @@ const Sidebar: React.FC = () => {
     : null;
   useWindowTitle(windowTitle);
 
-  // Busca no texto das transcrições enquanto a pessoa digita
-  const handleSearchChange = useCallback(async (value: string) => {
+  // Busca no texto das transcrições enquanto a pessoa digita. DESEMPENHO: a
+  // consulta ao banco espera 250 ms sem digitação (como na Agenda e no ⇧⌘F),
+  // em vez de varrer as transcrições a cada tecla.
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleSearchChange = useCallback((value: string) => {
     setSearchQuery(value);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
     if (!value.trim()) return;
-    await searchTranscripts(value);
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      void searchTranscripts(value);
+    }, 250);
   }, [searchTranscripts]);
+  useEffect(() => () => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+  }, []);
 
-  const trimmedQuery = searchQuery.trim();
+  // O filtro da lista usa o valor adiado: digitar continua fluido mesmo com
+  // muitas reuniões, e a lista se atualiza logo em seguida.
+  const trimmedQuery = useDeferredValue(searchQuery.trim());
 
   const snippets = useMemo(() => {
     const map = new Map<string, string>();
@@ -462,7 +475,7 @@ const Sidebar: React.FC = () => {
           <input
             type="search"
             value={searchQuery}
-            onChange={(event) => void handleSearchChange(event.target.value)}
+            onChange={(event) => handleSearchChange(event.target.value)}
             placeholder="Buscar nas reuniões"
             aria-label="Buscar nas reuniões"
             className="h-8 w-full rounded-lg border border-sidebar-border bg-background/60 pl-8 pr-8 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"

@@ -1,7 +1,7 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "Meetily Live Plus",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "identifier": "com.techfernandes.meetilylive",
     "build": {
         "frontendDist": "../out",
@@ -63,6 +63,7 @@
                         "core:menu:default",
                         "core:tray:default",
                         "core:window:allow-set-title",
+                        "core:window:allow-set-theme",
                         "core:webview:allow-set-webview-zoom",
                         "store:default",
                         "notification:default",
@@ -129,7 +130,19 @@
         "macOS": {
             "entitlements": "entitlements.plist",
             "signingIdentity": "-",
-            "hardenedRuntime": true
+            "hardenedRuntime": true,
+            "minimumSystemVersion": "14.2"
+        },
+        "windows": {
+            "webviewInstallMode": {
+                "type": "downloadBootstrapper",
+                "silent": true
+            },
+            "nsis": {
+                "installMode": "currentUser",
+                "languages": ["PortugueseBR"],
+                "displayLanguageSelector": false
+            }
         }
     },
     "plugins": {

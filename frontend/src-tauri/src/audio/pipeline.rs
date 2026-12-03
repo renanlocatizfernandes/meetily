@@ -666,16 +666,19 @@ impl AudioCapture {
                     if let Some(ref mut resampler) = *resampler_lock {
                         used_persistent_resampler = true;
 
-                        // Process as many complete chunks as we have
-                        while buffer_lock.len() >= self.resampler_chunk_size {
-                            // Extract exactly chunk_size samples
-                            let chunk: Vec<f32> = buffer_lock.drain(0..self.resampler_chunk_size).collect();
-
-                            // Rubato expects input as Vec<Vec<f32>> (one Vec per channel)
-                            let waves_in = vec![chunk];
+                        // Process as many complete chunks as we have.
+                        // PERFORMANCE: the resampler reads each chunk straight
+                        // from the buffer (one channel = one slice) and the
+                        // consumed samples are drained once at the end, instead
+                        // of collecting a new Vec and wrapping it per chunk.
+                        let chunk_size = self.resampler_chunk_size;
+                        let mut consumed = 0;
+                        while buffer_lock.len() - consumed >= chunk_size {
+                            let waves_in = [&buffer_lock[consumed..consumed + chunk_size]];
 
                             match resampler.process(&waves_in, None) {
                                 Ok(mut waves_out) => {
+                                    consumed += chunk_size;
                                     if let Some(output) = waves_out.pop() {
                                         resampled_output.extend_from_slice(&output);
                                     }
@@ -683,9 +686,15 @@ impl AudioCapture {
                                 Err(e) => {
                                     warn!("⚠️ Persistent resampler processing failed: {}", e);
                                     used_persistent_resampler = false;
+                                    // The failed chunk is dropped, as before, so a
+                                    // persistent error cannot grow the buffer.
+                                    consumed += chunk_size;
                                     break;
                                 }
                             }
+                        }
+                        if consumed > 0 {
+                            buffer_lock.drain(..consumed);
                         }
                         // Remaining samples in buffer will be processed in next iteration
                     }
@@ -755,7 +764,8 @@ impl AudioCapture {
             // STEP 1: Apply high-pass filter to remove low-frequency rumble (< 80 Hz)
             if let Ok(mut hpf_lock) = self.high_pass_filter.lock() {
                 if let Some(ref mut filter) = *hpf_lock {
-                    mono_data = filter.process(&mono_data);
+                    // PERFORMANCE: filtered in place, no copy per chunk.
+                    filter.process_in_place(&mut mono_data);
                 }
             }
 

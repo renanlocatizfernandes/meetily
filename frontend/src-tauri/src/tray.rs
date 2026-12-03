@@ -328,6 +328,7 @@ pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
         _ => (false, false),
     };
     crate::app_menu::sync_recording(app, recording, paused);
+    sync_recording_indicator(app, recording, paused);
 
     if let Ok(menu) = build_menu(app, recording_state, can_record) {
         if let Some(tray) = app.tray_by_id("main-tray") {
@@ -339,6 +340,55 @@ pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
     } else {
         log::error!("Tray: Failed to build menu");
     }
+}
+
+/// Shows the recording state outside the window: the tray tooltip on every
+/// platform, a Dock badge on macOS and a taskbar overlay icon on Windows 11
+/// (the system's own spots for "this app is doing something"). It reads the
+/// real state on each tray update, so every start, pause, resume and stop path
+/// that refreshes the tray also clears or sets the indicator.
+fn sync_recording_indicator<R: Runtime>(app: &AppHandle<R>, recording: bool, paused: bool) {
+    let tooltip = match (recording, paused) {
+        (true, true) => "Meetily Live Plus — gravação pausada",
+        (true, false) => "Meetily Live Plus — gravando",
+        _ => "Meetily Live Plus",
+    };
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        if let Err(e) = tray.set_tooltip(Some(tooltip)) {
+            log::debug!("Tray: tooltip update failed: {}", e);
+        }
+    }
+
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        let label = match (recording, paused) {
+            (true, true) => Some("II".to_string()),
+            (true, false) => Some("REC".to_string()),
+            _ => None,
+        };
+        if let Err(e) = window.set_badge_label(label) {
+            log::debug!("Dock badge update failed: {}", e);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let icon = match (recording, paused) {
+            (true, true) => tauri::image::Image::from_bytes(include_bytes!("../icons/taskbar/paused.png")).ok(),
+            (true, false) => tauri::image::Image::from_bytes(include_bytes!("../icons/taskbar/recording.png")).ok(),
+            _ => None,
+        };
+        if let Err(e) = window.set_overlay_icon(icon) {
+            log::debug!("Taskbar overlay update failed: {}", e);
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = window;
 }
 
 fn build_menu<R: Runtime>(

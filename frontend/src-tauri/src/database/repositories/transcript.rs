@@ -155,8 +155,13 @@ impl TranscriptsRepository {
         .fetch_all(pool)
         .await?;
 
+        // PERFORMANCE: every caller (sidebar, ⇧⌘F, agenda) shows one snippet
+        // per meeting, so only the first matching line of each meeting is
+        // turned into a snippet and sent over IPC.
+        let mut seen = std::collections::HashSet::new();
         let results = rows
             .into_iter()
+            .filter(|(id, _, _, _)| seen.insert(id.clone()))
             .map(|(id, title, transcript, timestamp)| {
                 let match_context = Self::get_match_context(&transcript, query);
                 TranscriptSearchResult {
@@ -176,10 +181,19 @@ impl TranscriptsRepository {
         let transcript_lower = transcript.to_lowercase();
         let query_lower = query.to_lowercase();
 
+        // Lowercasing can change byte lengths (e.g. "İ"), so offsets from the
+        // lowercased copy are only a hint: they are clamped and moved to char
+        // boundaries before slicing the original text, which never panics.
         match transcript_lower.find(&query_lower) {
             Some(match_index) => {
-                let start_index = match_index.saturating_sub(100);
-                let end_index = (match_index + query.len() + 100).min(transcript.len());
+                let mut start_index = match_index.saturating_sub(100).min(transcript.len());
+                while !transcript.is_char_boundary(start_index) {
+                    start_index -= 1;
+                }
+                let mut end_index = (match_index + query_lower.len() + 100).min(transcript.len());
+                while !transcript.is_char_boundary(end_index) {
+                    end_index += 1;
+                }
 
                 let mut context = String::new();
                 if start_index > 0 {
@@ -193,5 +207,26 @@ impl TranscriptsRepository {
             }
             None => transcript.chars().take(200).collect(), // Fallback to the start of the transcript
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TranscriptsRepository;
+
+    #[test]
+    fn match_context_never_splits_a_multibyte_char() {
+        let text = format!("{}orçamento aprovado{}", "ação ".repeat(30), " não".repeat(40));
+        for query in ["orçamento", "ÇÃO", "aprovado", "não"] {
+            let snippet = TranscriptsRepository::get_match_context(&text, query);
+            assert!(snippet.to_lowercase().contains(&query.to_lowercase()), "{query}");
+        }
+    }
+
+    #[test]
+    fn match_context_handles_case_changes_that_change_length() {
+        // "İ" lowercases to two chars, so offsets from the lowercased copy drift.
+        let text = format!("{}fim", "İ".repeat(150));
+        let _ = TranscriptsRepository::get_match_context(&text, "fim");
     }
 }

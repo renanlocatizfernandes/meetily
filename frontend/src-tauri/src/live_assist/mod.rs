@@ -9,6 +9,7 @@ mod context;
 mod context_store;
 mod contradiction;
 mod debounce;
+mod memory_guard;
 mod parse;
 mod partial;
 mod prompt;
