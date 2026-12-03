@@ -8,6 +8,8 @@
 	<array>
 		<string>pt-BR</string>
 	</array>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>O Meetily Live Plus pede ao app Calendário o título, a pauta e os participantes da próxima reunião para preencher o contexto. Nada é alterado no Calendário.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>O Meetily Live Plus usa o áudio do sistema para transcrever os outros participantes separados do microfone.</string>
 	<key>NSCalendarsUsageDescription</key>

@@ -1,4 +1,7 @@
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{migrate::MigrateDatabase, Result, Sqlite, SqlitePool, Transaction};
+use std::str::FromStr;
+use std::time::Duration;
 use std::fs;
 use std::path::Path;
 use tauri::Manager;
@@ -30,7 +33,16 @@ impl DatabaseManager {
             }
         }
 
-        let pool = SqlitePool::connect(tauri_db_path).await?;
+        // PERFORMANCE: WAL lets the UI read (meeting list, search, the MCP
+        // server) while a recording writes, and synchronous=NORMAL drops the
+        // fsync on every commit. In WAL mode NORMAL can lose the last commit on
+        // a power cut but never corrupts the file. The busy timeout covers the
+        // short write locks instead of failing with SQLITE_BUSY.
+        let options = SqliteConnectOptions::from_str(tauri_db_path)?
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new().connect_with(options).await?;
 
         sqlx::migrate!("./migrations").run(&pool).await?;
 
@@ -82,17 +94,18 @@ impl DatabaseManager {
                     log::warn!("Database appears corrupted, likely due to orphaned WAL file. Attempting recovery...");
                     log::warn!("Error details: {}", error_msg);
 
-                    // Delete potentially corrupted WAL/SHM files
-                    if wal_path.exists() {
-                        match fs::remove_file(&wal_path) {
-                            Ok(_) => log::info!("Removed orphaned WAL file: {:?}", wal_path),
-                            Err(e) => log::warn!("Failed to remove WAL file: {}", e),
-                        }
-                    }
-                    if shm_path.exists() {
-                        match fs::remove_file(&shm_path) {
-                            Ok(_) => log::info!("Removed orphaned SHM file: {:?}", shm_path),
-                            Err(e) => log::warn!("Failed to remove SHM file: {}", e),
+                    // Move the WAL/SHM files aside instead of deleting them: in
+                    // WAL mode the -wal file holds the latest commits until a
+                    // checkpoint, so it is kept for manual recovery.
+                    let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S");
+                    for path in [&wal_path, &shm_path] {
+                        if path.exists() {
+                            let aside = path.with_extension(format!("{}.recovered-{}",
+                                path.extension().and_then(|e| e.to_str()).unwrap_or(""), stamp));
+                            match fs::rename(path, &aside) {
+                                Ok(_) => log::info!("Moved {:?} aside to {:?}", path, aside),
+                                Err(e) => log::warn!("Failed to move {:?} aside: {}", path, e),
+                            }
                         }
                     }
 

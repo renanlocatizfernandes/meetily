@@ -1,6 +1,6 @@
 [package]
 name = "meetily"
-version = "1.4.0"
+version = "1.5.0"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
 license = "MIT"
@@ -175,6 +175,8 @@ core-graphics = "0.23"
 cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
 dasp = "0.11.0"
 futures-channel = "0.3.31"
+# sysctl for the memory pressure level (live assist memory guard)
+libc = "0.2"
 
 # PERFORMANCE: Enable Metal GPU + CoreML acceleration automatically on macOS
 # CoreML provides additional acceleration for Apple Silicon chips

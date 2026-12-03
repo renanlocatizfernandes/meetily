@@ -18,7 +18,7 @@ export const THEME_LABELS: Record<ThemePreference, string> = {
 };
 
 /** Roda no <head>, antes da pintura. Mantenha sem dependências. */
-export const themeInitScript = `(function(){try{var k='${THEME_STORAGE_KEY}';var p=localStorage.getItem(k);if(p!=='light'&&p!=='dark'){p='system'}var d=p==='dark'||(p==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.setAttribute('data-theme',d?'dark':'light');r.setAttribute('data-theme-preference',p)}catch(e){}})();`;
+export const themeInitScript = `(function(){try{var k='${THEME_STORAGE_KEY}';var p=localStorage.getItem(k);if(p!=='light'&&p!=='dark'){p='system'}var d=p==='dark'||(p==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.setAttribute('data-theme',d?'dark':'light');r.setAttribute('data-theme-preference',p);var n=navigator.platform||navigator.userAgent;r.setAttribute('data-platform',/mac/i.test(n)?'mac':/win/i.test(n)?'windows':'other')}catch(e){}})();`;
 
 export function readThemePreference(): ThemePreference {
   if (typeof window === 'undefined') return 'system';
@@ -52,6 +52,25 @@ export function applyTheme(preference: ThemePreference): ResolvedTheme {
   return resolved;
 }
 
+let nativeThemeApplied: ThemePreference | null = null;
+
+/**
+ * Faz a barra de título nativa (macOS e Windows 11) e os controles do sistema
+ * seguirem a escolha feita no app. Com "Sistema", devolve o controle ao
+ * sistema. Fora do Tauri (testes, navegador) não faz nada.
+ */
+export function syncNativeTheme(preference: ThemePreference): void {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+  if (nativeThemeApplied === preference) return;
+  nativeThemeApplied = preference;
+  import('@tauri-apps/api/window')
+    .then(({ getCurrentWindow }) => getCurrentWindow().setTheme(preference === 'system' ? null : preference))
+    .catch(() => {
+      // Sem permissão ou janela fechando: só a barra de título fica no tema do sistema.
+      nativeThemeApplied = null;
+    });
+}
+
 export function saveThemePreference(preference: ThemePreference): void {
   try {
     if (preference === 'system') localStorage.removeItem(THEME_STORAGE_KEY);
@@ -75,6 +94,7 @@ export function useTheme() {
       const current = readThemePreference();
       setPreferenceState(current);
       setResolved(applyTheme(current));
+      syncNativeTheme(current);
     };
     sync();
 

@@ -15,7 +15,7 @@ declare global {
 function detectPlatformFromUserAgent(): Platform {
   if (typeof navigator === 'undefined') return 'unknown';
 
-  const userAgent = navigator.userAgent.toLowerCase();
+  const userAgent = `${navigator.platform || ''} ${navigator.userAgent}`.toLowerCase();
   if (userAgent.includes('mac')) {
     return 'macos';
   } else if (userAgent.includes('win')) {
@@ -27,50 +27,20 @@ function detectPlatformFromUserAgent(): Platform {
 }
 
 /**
- * Hook to detect the current platform
- * Uses Tauri's OS plugin if available, falls back to user agent detection
+ * Hook to detect the current platform.
+ *
+ * The WebView's own platform string is enough (WKWebView reports "MacIntel",
+ * WebView2 "Win32", WebKitGTK "Linux …"), is synchronous and needs no native
+ * plugin. The previous `@tauri-apps/plugin-os` call always failed, because the
+ * plugin is not registered in the Rust app, and only then fell back to this.
  * @returns The current platform
  */
 export function usePlatform(): Platform {
   const [currentPlatform, setCurrentPlatform] = useState<Platform>(() => detectPlatformFromUserAgent());
 
   useEffect(() => {
-    async function detectPlatform() {
-      // Check if Tauri is available
-      if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) {
-        // Not in Tauri environment, use user agent
-        setCurrentPlatform(detectPlatformFromUserAgent());
-        return;
-      }
-
-      try {
-        // Dynamically import to avoid SSR issues
-        const { platform } = await import('@tauri-apps/plugin-os');
-        const platformName = await platform();
-
-        // Map Tauri's platform names to our simplified types
-        switch (platformName) {
-          case 'macos':
-          case 'ios':
-            setCurrentPlatform('macos');
-            break;
-          case 'windows':
-            setCurrentPlatform('windows');
-            break;
-          case 'linux':
-          case 'android':
-            setCurrentPlatform('linux');
-            break;
-          default:
-            setCurrentPlatform('unknown');
-        }
-      } catch (error) {
-        console.warn('[usePlatform] Tauri platform detection failed, using user agent:', error);
-        setCurrentPlatform(detectPlatformFromUserAgent());
-      }
-    }
-
-    detectPlatform();
+    // Recomputed after mount so a server-rendered "unknown" is corrected.
+    setCurrentPlatform(detectPlatformFromUserAgent());
   }, []);
 
   return currentPlatform;

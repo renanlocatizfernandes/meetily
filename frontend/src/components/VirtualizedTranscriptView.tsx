@@ -188,6 +188,9 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         count: segments.length,
         getScrollElement: () => scrollRef.current,
         estimateSize: () => 60, // Estimated height per segment
+        // PERFORMANCE: measured heights follow the segment, not its index, so
+        // loading older pages or re-sorting does not re-measure every row.
+        getItemKey: (index) => segments[index]?.id ?? index,
         overscan: 10, // Render extra items above/below viewport
         onChange: () => {
             startTransition(() => {

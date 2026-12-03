@@ -4,6 +4,24 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 3/dez/2026 (versão 1.5.0)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Gravação fora da janela (§12) | Enquanto grava, o Dock mostra o selo "REC" ("II" em pausa) e a barra de tarefas do Windows 11 mostra um ponto vermelho (âmbar em pausa) sobre o ícone. A dica da bandeja diz "gravando" ou "gravação pausada". O estado é lido a cada atualização da bandeja, então todo início, pausa, retomada e parada limpa ou mostra o indicador. | `src-tauri/src/tray.rs`, `icons/taskbar/` |
+| Tema da title bar (§9) | A barra de título nativa e os controles do sistema seguem a escolha Claro/Escuro feita no app; com "Sistema" voltam a seguir o sistema. | `src/lib/theme.ts`, permissão `core:window:allow-set-theme` |
+| Reduzir movimento (§9) | As animações em JavaScript (framer-motion) agora também param com "Reduzir movimento" (macOS) e "Efeitos de animação" desligado (Windows 11); antes só o CSS respeitava. | `src/app/layout.tsx` |
+| Reduzir transparência e Aumentar contraste (§9) | Sem desfoque nem superfícies translúcidas com "Reduzir transparência"/"Efeitos de transparência" desligado; bordas, texto secundário e foco mais fortes com "Aumentar contraste". | `globals.css` |
+| Barras de rolagem (§9) | No macOS ficam as barras do sistema (sobrepostas, seguem Ajustes > Aparência); a barra fina desenhada pelo app vale só para Windows e Linux. | `globals.css`, `data-platform` em `theme.ts` |
+| Fonte do sistema (§9) | Segoe UI Variable no Windows 11 e SF Pro no macOS, sem Inter no meio da pilha e sem os ajustes de glifo que só existem no Inter. | `tailwind.config.js`, `globals.css` |
+| Permissão de Automação (§16) | `NSAppleEventsUsageDescription` e o entitlement `automation.apple-events`: a leitura da próxima reunião pelo app Calendário mostra o pedido de permissão com o motivo, em vez de falhar calada no app notarizado. | `Info.plist`, `entitlements.plist` |
+| Versão mínima do macOS (§15) | `minimumSystemVersion` 14.2, a primeira com captura de áudio do sistema por Core Audio taps. Antes o pacote dizia 10.13 e abria em sistemas onde a gravação não funciona. | `tauri.conf.json` |
+| Instalador do Windows (§15) | NSIS em português do Brasil, instalação por usuário (sem pedir administrador) declarada explicitamente e WebView2 instalado em silêncio quando faltar. | `tauri.conf.json` (`bundle.windows`) |
+| Detecção de plataforma | O onboarding perguntava a plataforma ao plugin de SO, que não está registrado no app: toda chamada falhava e caía no plano B. Agora lê direto do WebView. | `usePlatform.ts`, `onboarding/` |
+| Desempenho (§17) | SQLite em WAL com `synchronous=NORMAL` e espera de 5 s em vez de erro de banco ocupado; índice de transcrições por reunião; busca devolve um trecho por reunião (e não quebra mais com acentos); reamostragem, filtro passa-alta, supressão de ruído e VAD sem alocar a cada bloco de áudio; `transcripts.json` gravado sem cópia profunda nem árvore JSON intermediária; busca da barra lateral com espera de 250 ms e lista adiada; transcrição virtualizada com chave por segmento e sem logs por evento em produção. | ver [notas da 1.5.0](releases/1.5.0.md) |
+
+Verificação: `cargo check`, `cargo test` dos módulos alterados (16 testes, 3 novos) e do `meetily-mcp` (12), `pnpm exec tsc --noEmit` e `bun test tests/` (164). O indicador de gravação na barra de tarefas, o instalador em pt-BR e a fonte Segoe UI Variable foram compilados, mas não vistos rodando: não havia máquina Windows.
+
 ## O que mudou nesta rodada
 
 | Área | Mudança | Onde |
@@ -50,13 +68,13 @@ Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 | Menu de contexto em todo item selecionável; ações também em menu | 🟡 | Reuniões (lista e agenda), tarefas e clientes têm menu de contexto, e as ações de reunião estão no menu bar. Ainda não conferido no app: clique direito, Shift+F10 e foco. |
 | Arrastar e soltar dentro do app e com Finder/Explorer, com alternativa sem arrasto | 🟡 | Soltar arquivo de áudio na janela importa (recurso beta), com alternativa por Arquivo > Importar Áudio. Não há arrastar para dentro do app (reordenar) nem para fora (exportar arrastando). |
 | Autosave, recuperação após falha e desfazer em múltiplos níveis | 🟡 | Recuperação de gravação interrompida existe (`TranscriptRecovery`). O editor de resumo tem desfazer. Falta conferir desfazer ao apagar reunião, tarefa e cliente. |
-| Temas claro, escuro e alto contraste; texto até 225% sem cortar | 🟡 | Claro e escuro seguem o sistema. Regras de `forced-colors` e zoom até 225% feitos nesta rodada; falta testar com os temas de contraste do Windows e com a escala de texto do sistema. |
+| Temas claro, escuro e alto contraste; texto até 225% sem cortar | 🟡 | Claro e escuro seguem o sistema, e a title bar nativa acompanha a escolha manual (1.5.0). "Aumentar contraste" e "Reduzir transparência" respeitados (1.5.0). Regras de `forced-colors` e zoom até 225% feitos nesta rodada; falta testar com os temas de contraste do Windows e com a escala de texto do sistema. |
 | Testado com VoiceOver e Narrator | ❌ | Não testado. |
 | Toque funciona nas ações principais | 🟡 | Alvos crescem para 44 px depois de um toque. Não testado em tela de toque. |
 | Estados carregando, vazio, erro, offline definidos | 🟡 | Lista vazia e erros de gravação têm mensagens. Falta revisão tela a tela. |
 | Mac: arm64 nativo, assinado e notarizado | ✅ | `scripts/release/mac.sh`: alvo aarch64, Developer ID, notarização e verificação com `spctl`. |
 | Windows: binários assinados (Trusted Root/Artifact Signing), passam no Smart App Control | ❌ | `scripts/release/windows.sh` só assina o pacote do atualizador (minisign). Sem Authenticode, o SmartScreen e o Smart App Control vão barrar o instalador. Precisa de conta no Artifact Signing ou certificado de CA. |
-| Abertura < 2 s, UI nunca trava, memória estável | ❌ | Não medido. |
+| Abertura < 2 s, UI nunca trava, memória estável | ❌ | Não medido. Depois de um travamento do WindowServer com o Mac sem memória (02/12/2026): durante a gravação, o monitor de dispositivos no macOS lê só os nomes dos dispositivos e espera os avisos do Core Audio, em vez de abrir 27 unidades de áudio a cada 2 s; as sugestões ao vivo com modelo local pausam e liberam o modelo quando o macOS sinaliza pressão de memória. Na 1.5.0, o caminho de áudio deixou de alocar a cada bloco, o banco passou a WAL com índice por reunião e a busca deixou de consultar o banco a cada tecla. Abertura e memória em sessão longa continuam sem medição. |
 | Testes automatizados de UI e acessibilidade no CI | ❌ | Há testes de unidade (`bun test`), sem testes de UI nem de acessibilidade. Regra do repositório: sem CI pago; rodar localmente ou no hook `pre-push`. |
 
 ## Mapa de comandos (§18.2)

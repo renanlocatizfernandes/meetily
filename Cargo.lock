@@ -3648,7 +3648,7 @@ dependencies = [
 
 [[package]]
 name = "meetily"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3672,6 +3672,7 @@ dependencies = [
  "futures-util",
  "infer 0.15.0",
  "lazy_static",
+ "libc",
  "libpulse-binding",
  "log",
  "memory-stats",

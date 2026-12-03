@@ -29,6 +29,7 @@ import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { themeInitScript, useTheme } from '@/lib/theme'
+import { MotionConfig } from 'framer-motion'
 import { applyZoom, readZoom } from '@/lib/zoom'
 
 
@@ -264,6 +265,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="font-sans antialiased">
+        {/* Animações em JS (framer-motion) respeitam "Reduzir movimento" do
+            macOS e "Efeitos de animação" desligado no Windows 11, como o CSS. */}
+        <MotionConfig reducedMotion="user">
         <AnalyticsProvider>
             <RecordingStateProvider>
             <LiveAssistProvider>
@@ -315,6 +319,7 @@ export default function RootLayout({
             </LiveAssistProvider>
           </RecordingStateProvider>
         </AnalyticsProvider>
+        </MotionConfig>
 
         <Toaster position="bottom-center" richColors closeButton theme={resolvedTheme} />
       </body>

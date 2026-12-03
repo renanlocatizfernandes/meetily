@@ -300,8 +300,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   // Each keystroke starts a search; only the newest one may show its results.
   const searchSeqRef = React.useRef(0);
 
-  // Function to search through meeting transcripts
-  const searchTranscripts = async (query: string) => {
+  // Function to search through meeting transcripts.
+  // Stable identity (setters and refs only), so consumers can depend on it.
+  const searchTranscripts = React.useCallback(async (query: string) => {
     const id = ++searchSeqRef.current;
     if (!query.trim()) {
       setSearchResults([]);
@@ -319,7 +320,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (id === searchSeqRef.current) setIsSearching(false);
     }
-  };
+  }, []);
 
   // Summary polling management
   const stopSummaryPolling = React.useCallback((meetingId: string, processId?: string) => {

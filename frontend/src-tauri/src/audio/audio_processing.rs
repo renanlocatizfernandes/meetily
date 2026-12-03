@@ -281,28 +281,25 @@ impl NoiseSuppressionProcessor {
             return Vec::new();
         }
 
-        // CRITICAL: Remember original input length
-        let input_len = samples.len();
-
         // Add new samples to buffer
         self.frame_buffer.extend_from_slice(samples);
 
-        let mut output = Vec::with_capacity(input_len);
+        let frames = self.frame_buffer.len() / self.frame_size;
+        let mut output = vec![0.0f32; frames * self.frame_size];
 
-        // Process complete frames
-        while self.frame_buffer.len() >= self.frame_size {
-            // Extract one frame
-            let frame: Vec<f32> = self.frame_buffer.drain(0..self.frame_size).collect();
-
-            // RNNoise processes audio: separate input and output buffers
-            let mut denoised_frame = vec![0.0f32; self.frame_size];
-
-            // Apply noise suppression
+        // Process complete frames.
+        // PERFORMANCE: RNNoise reads each frame straight from the buffer and
+        // writes into its slot of the output, and the consumed samples are
+        // drained once, instead of two new Vecs per 10 ms frame.
+        for (index, out_frame) in output.chunks_exact_mut(self.frame_size).enumerate() {
+            let start = index * self.frame_size;
+            let frame = &self.frame_buffer[start..start + self.frame_size];
             // process_frame(output: &mut [f32], input: &[f32]) -> f32
             // Returns VAD probability (0.0-1.0), higher means more likely to be speech
-            let _vad_prob = self.denoiser.process_frame(&mut denoised_frame, &frame);
-
-            output.extend_from_slice(&denoised_frame);
+            let _vad_prob = self.denoiser.process_frame(out_frame, frame);
+        }
+        if frames > 0 {
+            self.frame_buffer.drain(..frames * self.frame_size);
         }
 
         // Return processed output without forcing length matching
@@ -393,6 +390,17 @@ impl HighPassFilter {
         }
 
         output
+    }
+
+    /// Same filter as `process`, written over the input instead of a new Vec.
+    pub fn process_in_place(&mut self, samples: &mut [f32]) {
+        for sample in samples.iter_mut() {
+            let input = *sample;
+            let filtered = self.alpha * (self.prev_output + input - self.prev_input);
+            self.prev_input = input;
+            self.prev_output = filtered;
+            *sample = filtered;
+        }
     }
 
     /// Reset filter state (call when starting new recording)
@@ -736,4 +744,22 @@ pub fn write_transcript_json_to_file(
     std::fs::write(&file_path, json_string)?;
 
     Ok(file_path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod in_place_filter_tests {
+    use super::HighPassFilter;
+
+    #[test]
+    fn in_place_matches_the_copying_filter() {
+        let input: Vec<f32> = (0..2048).map(|i| ((i as f32) * 0.013).sin() * 0.5 + 0.1).collect();
+        let mut copying = HighPassFilter::new(48_000, 80.0);
+        let mut in_place = HighPassFilter::new(48_000, 80.0);
+        let expected: Vec<f32> = input.chunks(333).flat_map(|c| copying.process(c)).collect();
+        let mut actual = input.clone();
+        for chunk in actual.chunks_mut(333) {
+            in_place.process_in_place(chunk);
+        }
+        assert_eq!(expected, actual);
+    }
 }

@@ -95,26 +95,44 @@ impl ContinuousVadProcessor {
     /// Process incoming audio samples and return any complete speech segments
     /// Handles resampling from input sample rate to 16kHz for VAD processing
     pub fn process_audio(&mut self, samples: &[f32]) -> Result<Vec<SpeechSegment>> {
-        // Resample to 16kHz if needed
-        let resampled_audio = if self.sample_rate == 16000 {
-            samples.to_vec()
+        // Resample to 16kHz if needed. PERFORMANCE: 16 kHz input goes straight
+        // into the buffer instead of through an intermediate copy.
+        if self.sample_rate == 16000 {
+            self.buffer.extend_from_slice(samples);
         } else {
-            self.resample_to_16k(samples)?
-        };
-
-        self.buffer.extend_from_slice(&resampled_audio);
+            let resampled_audio = self.resample_to_16k(samples)?;
+            self.buffer.extend_from_slice(&resampled_audio);
+        }
         let mut completed_segments = Vec::new();
 
-        // Process complete 30ms chunks (480 samples at 16kHz)
-        while self.buffer.len() >= self.chunk_size {
-            let chunk: Vec<f32> = self.buffer.drain(..self.chunk_size).collect();
-            self.process_chunk(&chunk)?;
+        // Process complete 30ms chunks (480 samples at 16kHz).
+        // PERFORMANCE: chunks are read in place from the buffer (moved out so
+        // `process_chunk` can borrow `self`), and the processed part is drained
+        // once, instead of a new Vec per 30 ms chunk.
+        let buffer = std::mem::take(&mut self.buffer);
+        let chunk_size = self.chunk_size;
+        let mut consumed = 0;
+        let mut result = Ok(());
+        while buffer.len() - consumed >= chunk_size {
+            let outcome = self.process_chunk(&buffer[consumed..consumed + chunk_size]);
+            // A failed chunk is dropped, as before, so a persistent error
+            // cannot grow the buffer.
+            consumed += chunk_size;
+            if let Err(e) = outcome {
+                result = Err(e);
+                break;
+            }
 
             // Extract any completed speech segments
             while let Some(segment) = self.speech_segments.pop_front() {
                 completed_segments.push(segment);
             }
         }
+        // Keep the unprocessed tail for the next call.
+        let mut buffer = buffer;
+        buffer.drain(..consumed);
+        self.buffer = buffer;
+        result?;
 
         Ok(completed_segments)
     }
@@ -283,7 +301,8 @@ impl ContinuousVadProcessor {
                     let speech_samples = if !samples.is_empty() {
                         samples
                     } else {
-                        self.current_speech.clone()
+                        // Cleared right below, so it is moved, not copied.
+                        std::mem::take(&mut self.current_speech)
                     };
 
                     if !speech_samples.is_empty() {

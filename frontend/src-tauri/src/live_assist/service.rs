@@ -22,6 +22,7 @@ use super::context::{
 };
 use super::context_store::{load_context_settings, load_known_clients, load_past_meetings};
 use super::debounce::{describe_trigger, frequency_gap, InFlightGate, RequestDecision};
+use super::memory_guard::{self, MemoryState};
 use super::parse::parse_assist_json;
 use super::partial::{extract_partial_items, section_for_kind, PartialItem};
 use super::prompt::{system_prompt, user_prompt};
@@ -49,6 +50,9 @@ const LIVE_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const LIVE_FIRST_TOKEN_TIMEOUT: Duration = Duration::from_secs(8);
 /// Streaming (Ollama): the whole answer must arrive within this time.
 const LIVE_STREAM_TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
+/// Shown in the live panel while the local model is paused for lack of memory.
+const LOW_MEMORY_NOTE: &str =
+    "O computador está com pouca memória: as sugestões ao vivo pausaram e voltam sozinhas quando a memória normalizar.";
 /// At most about 10 `live-assist-partial` events per second.
 const PARTIAL_MIN_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -856,6 +860,33 @@ async fn run_job<R: Runtime>(job: Job<R>) {
     }
     if assist_plus::should_translate(&translation, &window.recent().map(|piece| piece.text.as_str()).collect::<Vec<_>>().join(" ")) {
         sources.push_str("Traduza para pt-BR a fala que não estiver em português e sugira a resposta no idioma da reunião.\n");
+    }
+    // A local model is a few GB of weights: with the system already short of
+    // memory, calling it would load (or keep) them and slow the whole machine.
+    // The items above need no model, so they still go out.
+    if !target.leaves_machine {
+        let memory = memory_guard::current_state();
+        let starts_pause = memory_guard::note_state(memory);
+        if memory == MemoryState::Low {
+            if starts_pause {
+                warn!("Live assist paused: the system is short of memory");
+                // Same release as at the end of a recording: frees the weights
+                // unless the summary needs the same model right after.
+                let live_model = job.state.lock().ok().map(|guard| guard.settings.model.clone());
+                if let Some(live_model) = live_model {
+                    release_local_model(&job.pool, &live_model).await;
+                }
+            }
+            let enabled = {
+                let Ok(guard) = job.state.lock() else { return };
+                if !guard.gate.is_current(job.generation) {
+                    return;
+                }
+                guard.settings.enabled
+            };
+            emit_status(&job.app, enabled, true, false, Some(LOW_MEMORY_NOTE.to_string()));
+            return;
+        }
     }
     // Last, so it only wins when nothing else explains an item.
     origins.push(SourceRef::new(AssistOrigin::simple(ORIGIN_TALK, "Conversa"), &said_now));

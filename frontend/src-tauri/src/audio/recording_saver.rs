@@ -98,15 +98,18 @@ impl RecordingSaver {
     pub fn add_transcript_segment(&self, segment: TranscriptSegment) {
         if let Ok(mut segments) = self.transcript_segments.lock() {
             // Check if segment with same sequence_id exists (update it)
-            if let Some(existing) = segments.iter_mut().find(|s| s.sequence_id == segment.sequence_id) {
-                *existing = segment.clone();
-                info!("Updated transcript segment {} (seq: {}) - total segments: {}",
-                      segment.id, segment.sequence_id, segments.len());
+            // Updates almost always hit one of the latest segments, so the
+            // search starts from the end.
+            let total = segments.len();
+            if let Some(existing) = segments.iter_mut().rev().find(|s| s.sequence_id == segment.sequence_id) {
+                perf_debug!("Updated transcript segment {} (seq: {}) - total segments: {}",
+                      segment.id, segment.sequence_id, total);
+                *existing = segment;
             } else {
                 // New segment, add it
-                segments.push(segment.clone());
-                info!("Added new transcript segment {} (seq: {}) - total segments: {}",
-                      segment.id, segment.sequence_id, segments.len());
+                perf_debug!("Added new transcript segment {} (seq: {}) - total segments: {}",
+                      segment.id, segment.sequence_id, segments.len() + 1);
+                segments.push(segment);
             }
         } else {
             error!("Failed to lock transcript segments for adding segment {}", segment.id);
@@ -283,47 +286,47 @@ impl RecordingSaver {
     }
 
     /// Write transcripts.json to disk (atomic write with temp file and validation)
+    ///
+    /// PERFORMANCE: this runs after every transcript segment. The segments are
+    /// serialized straight from the locked Vec into bytes (no deep clone, no
+    /// intermediate `serde_json::Value` tree, compact JSON), and the lock is
+    /// released before any disk I/O.
     fn write_transcripts_json(&self, folder: &PathBuf) -> Result<()> {
-        // Clone segments to avoid holding lock during I/O
-        let segments_clone = if let Ok(segments) = self.transcript_segments.lock() {
-            segments.clone()
-        } else {
-            error!("Failed to lock transcript segments for writing");
-            return Err(anyhow::anyhow!("Failed to lock transcript segments"));
-        };
+        #[derive(Serialize)]
+        struct TranscriptsFile<'a> {
+            version: &'static str,
+            segments: &'a [TranscriptSegment],
+            last_updated: String,
+            total_segments: usize,
+        }
 
-        info!("Writing {} transcript segments to JSON", segments_clone.len());
+        let (bytes, total) = {
+            let Ok(segments) = self.transcript_segments.lock() else {
+                error!("Failed to lock transcript segments for writing");
+                return Err(anyhow::anyhow!("Failed to lock transcript segments"));
+            };
+            let file = TranscriptsFile {
+                version: "1.0",
+                segments: &segments,
+                last_updated: chrono::Utc::now().to_rfc3339(),
+                total_segments: segments.len(),
+            };
+            let bytes = serde_json::to_vec(&file).map_err(|e| {
+                error!("Failed to serialize transcripts to JSON: {}", e);
+                anyhow::anyhow!("JSON serialization failed: {}", e)
+            })?;
+            (bytes, segments.len())
+        };
 
         let transcript_path = folder.join("transcripts.json");
         let temp_path = folder.join(".transcripts.json.tmp");
 
-        // Create JSON structure
-        let json = serde_json::json!({
-            "version": "1.0",
-            "segments": segments_clone,
-            "last_updated": chrono::Utc::now().to_rfc3339(),
-            "total_segments": segments_clone.len()
-        });
-
-        // Serialize to pretty JSON string
-        let json_string = serde_json::to_string_pretty(&json)
-            .map_err(|e| {
-                error!("Failed to serialize transcripts to JSON: {}", e);
-                anyhow::anyhow!("JSON serialization failed: {}", e)
-            })?;
-
         // Write to temp file with error handling
-        std::fs::write(&temp_path, &json_string)
+        std::fs::write(&temp_path, &bytes)
             .map_err(|e| {
                 error!("Failed to write transcript temp file");
                 anyhow::anyhow!("Failed to write temp file: {}", e)
             })?;
-
-        // Verify temp file was written correctly
-        if !temp_path.exists() {
-            error!("Temp transcript file does not exist after write");
-            return Err(anyhow::anyhow!("Temp file verification failed"));
-        }
 
         // Atomic rename
         std::fs::rename(&temp_path, &transcript_path)
@@ -332,7 +335,7 @@ impl RecordingSaver {
                 anyhow::anyhow!("Failed to rename transcript file: {}", e)
             })?;
 
-        info!("✅ Successfully wrote transcripts.json with {} segments", segments_clone.len());
+        perf_debug!("Wrote transcripts.json with {} segments", total);
         Ok(())
     }
 
