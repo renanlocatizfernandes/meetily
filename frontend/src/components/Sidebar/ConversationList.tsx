@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Loader2, MoreHorizontal, Pin, Sparkles } from 'lucide-react';
+import { ChevronRight, Loader2, MoreHorizontal, Pin } from 'lucide-react';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -18,7 +18,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MeetingMenuItems, type MeetingActions } from '@/components/Organize/MeetingActions';
-import { groupMeetings, meetingSubtitle, type GroupBy, type MeetingOrg } from '@/lib/organize';
+import { groupMeetings, meetingListDetail, meetingListTitle, type GroupBy, type MeetingOrg } from '@/lib/organize';
+import { clientColorVar } from '@/lib/speakerColors';
 
 const COLLAPSED_GROUPS_KEY = 'meetily.sidebar.collapsedGroups';
 
@@ -127,6 +128,7 @@ export function ConversationList({
                     key={meeting.id}
                     meeting={meeting}
                     active={meeting.id === activeId}
+                    showClient={groupBy !== 'client'}
                     organizeAvailable={organizeAvailable}
                     actions={actions}
                     snippet={snippets.get(meeting.id) ?? null}
@@ -145,6 +147,8 @@ export function ConversationList({
 interface ConversationRowProps {
   meeting: MeetingOrg;
   active: boolean;
+  /** Agrupada por cliente, o cabeçalho do grupo já diz o cliente. */
+  showClient: boolean;
   organizeAvailable: boolean;
   actions: MeetingActions;
   snippet: string | null;
@@ -154,12 +158,16 @@ interface ConversationRowProps {
 const ConversationRow = React.memo(function ConversationRow({
   meeting,
   active,
+  showClient,
   organizeAvailable,
   actions,
   snippet,
   onOpen,
 }: ConversationRowProps) {
-  const subtitle = meetingSubtitle(meeting);
+  const listTitle = meetingListTitle(meeting);
+  const detail = meetingListDetail(meeting);
+  const client = showClient ? meeting.client : null;
+  const fullTitle = meeting.title.trim() || listTitle;
   const busy = actions.busyIds.has(meeting.id);
 
   return (
@@ -175,20 +183,15 @@ const ConversationRow = React.memo(function ConversationRow({
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => onOpen(meeting)}
+              title={fullTitle}
+              aria-label={[fullTitle, detail].filter(Boolean).join(', ')}
               className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left"
             >
               <span className="flex items-center gap-1.5">
-                <span className={`truncate text-[13px] leading-5 ${active ? 'font-medium' : ''}`}>
-                  {meeting.title || 'Reunião sem título'}
-                </span>
-                {busy ? (
+                <span className={`truncate text-[13px] leading-5 ${active ? 'font-medium' : ''}`}>{listTitle}</span>
+                {busy && (
                   <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" aria-label="Gerando título" />
-                ) : meeting.titleSource === 'auto' ? (
-                  <span title="Título gerado automaticamente" className="shrink-0 text-muted-foreground/80">
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    <span className="sr-only">Título gerado automaticamente</span>
-                  </span>
-                ) : null}
+                )}
                 {meeting.pinned && (
                   <span title="Fixada" className="shrink-0 text-muted-foreground/80">
                     <Pin className="h-3 w-3" aria-hidden="true" />
@@ -196,8 +199,21 @@ const ConversationRow = React.memo(function ConversationRow({
                   </span>
                 )}
               </span>
-              {subtitle && (
-                <span className="block truncate text-xs leading-4 text-muted-foreground">{subtitle}</span>
+              {(client || detail) && (
+                <span className="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">
+                  {client && (
+                    <span className="flex min-w-0 shrink items-center gap-1 font-medium text-foreground/75">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: clientColorVar(client) }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{client}</span>
+                    </span>
+                  )}
+                  {client && detail && <span aria-hidden="true">·</span>}
+                  {detail && <span className="shrink-0 truncate">{detail}</span>}
+                </span>
               )}
               {snippet && (
                 <span className="mt-1 line-clamp-2 block rounded-md bg-warning-soft px-1.5 py-1 text-xs text-foreground">

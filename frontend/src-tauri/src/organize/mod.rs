@@ -16,7 +16,7 @@ mod title;
 
 pub use model::{MeetingFacets, MeetingOrg, OrganizationSettings, OrganizeAllResult};
 pub(crate) use service::complete_text;
-pub use service::{schedule_auto_organize, AutoTrigger};
+pub use service::{schedule_auto_organize, spawn_client_repair, AutoTrigger};
 
 // Read-only helpers reused by the live assist context (same matching rules).
 pub(crate) use classify::find_known_client_in_text;

@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::state::AppState;
 
 use super::classify::{
-    build_user_prompt, clean_name_list, find_known_client_in_text, heuristic_classification, match_known_client,
+    build_user_prompt, clean_name_list, client_in_evidence, find_known_client_in_text, heuristic_classification, match_known_client,
     merge_known_client,
     parse_classification, Classification, PromptInput, Rules, MIN_TRANSCRIPT_WORDS, RETRY_SUFFIX, SYSTEM_PROMPT,
 };
@@ -397,12 +397,9 @@ pub async fn organize<R: Runtime>(
     let when = local_time(current.created);
     let date_label = when.format("%d/%m/%Y %H:%M").to_string();
 
-    let evidence = fold(&format!(
-        "{}\n{}\n{}",
-        transcript,
-        summary.as_deref().unwrap_or_default(),
-        context.as_deref().unwrap_or_default()
-    ));
+    // What was said plus the meeting name and the context typed by the user.
+    // Not the summary: it is model output and can echo an earlier title.
+    let evidence = fold(&format!("{}\n{}", transcript, context.as_deref().unwrap_or_default()));
     let rules = Rules {
         known_clients: &settings.known_clients,
         categories: &settings.categories,
@@ -470,6 +467,128 @@ pub async fn organize<R: Runtime>(
     );
     emit_organized(app, &updated);
     Ok(Outcome::Organized(updated))
+}
+
+// ---------------------------------------------------------------------------
+// One-time repair of clients that were never said (up to 1.6.1)
+// ---------------------------------------------------------------------------
+
+/// The client, or one of its aliases, was said in the conversation.
+fn client_supported(client: &str, aliases: &[(String, String)], evidence: &str) -> bool {
+    let key = fold(client);
+    client_in_evidence(client, evidence)
+        || aliases
+            .iter()
+            .any(|(alias, official)| fold(official) == key && client_in_evidence(alias, evidence))
+}
+
+/// New title for an automatic title once the client is removed; `None` keeps
+/// the title as it is (manual, original name, or no subject saved).
+fn title_without_client(meeting: &MeetingOrg, settings: &OrganizationSettings) -> Option<String> {
+    if meeting.title_source != SOURCE_AUTO {
+        return None;
+    }
+    let subject = meeting.subject.as_deref().map(str::trim).filter(|value| !value.is_empty())?;
+    Some(render_title(
+        &settings.title_template,
+        &TitleParts {
+            client: None,
+            project: meeting.project.as_deref(),
+            subject,
+            category: meeting.category.as_deref(),
+            when: local_time(meeting.created),
+        },
+    ))
+}
+
+async fn clients_checked(pool: &SqlitePool) -> Result<bool, sqlx::Error> {
+    let flag: Option<i64> = sqlx::query_scalar("SELECT clients_checked FROM organization_settings WHERE id = '1'")
+        .fetch_optional(pool)
+        .await?;
+    Ok(flag.unwrap_or(0) != 0)
+}
+
+async fn mark_clients_checked(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    let updated = sqlx::query("UPDATE organization_settings SET clients_checked = 1 WHERE id = '1'")
+        .execute(pool)
+        .await?;
+    if updated.rows_affected() == 0 {
+        sqlx::query("INSERT OR IGNORE INTO organization_settings (id, clients_checked) VALUES ('1', 1)")
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Removes the client from automatically classified meetings whose
+/// transcript never mentions it or one of its aliases. Manual
+/// classifications and clients that came from participants' e-mail domains
+/// are kept. Runs once; returns the meetings changed.
+pub(crate) async fn repair_unsupported_clients(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    if clients_checked(pool).await? {
+        return Ok(Vec::new());
+    }
+    let settings = store::load_settings(pool).await?;
+    let rules = crate::workspace::clients::load_rules(pool).await.unwrap_or_default();
+    let aliases = crate::workspace::clients::alias_index(&rules);
+    let mut changed = Vec::new();
+    for meeting in store::list_meetings(pool).await? {
+        let Some(client) = meeting.client.as_deref().filter(|_| meeting.classification_source == SOURCE_AUTO) else {
+            continue;
+        };
+        if let Ok(Some(_)) = crate::workspace::clients::client_from_participants(pool, &meeting.id).await {
+            continue;
+        }
+        let evidence = fold(&store::transcript_text(pool, &meeting.id).await?);
+        if client_supported(client, &aliases, &evidence) {
+            continue;
+        }
+        let title = title_without_client(&meeting, &settings);
+        sqlx::query(
+            "UPDATE meetings SET client = NULL, title = COALESCE(?1, title)
+             WHERE id = ?2 AND classification_source = 'auto'",
+        )
+        .bind(title.as_deref())
+        .bind(&meeting.id)
+        .execute(pool)
+        .await?;
+        if title.is_some() {
+            store::mirror_title(pool, &meeting.id).await;
+        }
+        changed.push(meeting.id.clone());
+    }
+    mark_clients_checked(pool).await?;
+    Ok(changed)
+}
+
+/// Starts the one-time repair in the background. Waits while a recording is
+/// active so nothing touches the database during capture.
+pub fn spawn_client_repair<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Ok(pool) = pool_from(&app) else { return };
+        let started = std::time::Instant::now();
+        while recording_active().await {
+            if started.elapsed() > RECORDING_WAIT_LIMIT {
+                return;
+            }
+            tokio::time::sleep(RECORDING_POLL).await;
+        }
+        let _guard = ORGANIZE_LOCK.lock().await;
+        match repair_unsupported_clients(&pool).await {
+            Ok(changed) => {
+                if !changed.is_empty() {
+                    log::info!("Organize: removed an unsupported client from {} meetings", changed.len());
+                }
+                for id in changed {
+                    if let Ok(meeting) = load_meeting(&pool, &id).await {
+                        emit_organized(&app, &meeting);
+                    }
+                }
+            }
+            Err(error) => log::warn!("Organize: client repair failed: {}", error),
+        }
+    });
 }
 
 /// Adds a client to `known_clients` when it is new. Reads the settings again
@@ -865,5 +984,58 @@ mod tests {
         assert_eq!(all.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["done", "m1"]);
         let pending = batch_candidates(vec![manual, done, fresh], true);
         assert_eq!(pending.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m1"]);
+    }
+
+    #[tokio::test]
+    async fn the_client_repair_removes_only_clients_never_said() {
+        use crate::organize::store::tests::{seed_meeting, seed_segment, test_pool};
+        let pool = test_pool().await;
+        let created = Utc::now();
+        // Picked from the list by the model, never said: removed, title redone.
+        seed_meeting(&pool, "never", "Cedro · Atualização do Java · 18/11/2026", created).await;
+        seed_segment(&pool, "never", 1, "Revisamos o deploy do Java e a fila da semana.", None).await;
+        // Said in the conversation: kept.
+        seed_meeting(&pool, "said", "Nortec · Portal web · 18/11/2026", created).await;
+        seed_segment(&pool, "said", 1, "A Nortec quer o portal web até março.", None).await;
+        // Only an alias was said: kept.
+        seed_meeting(&pool, "alias", "Boreal Sul · Custos · 18/11/2026", created).await;
+        seed_segment(&pool, "alias", 1, "O pessoal da boreal pediu a fatura.", None).await;
+        // Manual classification: never touched.
+        seed_meeting(&pool, "manual", "Cedro · Conversa", created).await;
+        seed_segment(&pool, "manual", 1, "Nada de nomes aqui.", None).await;
+        for (id, client, source, title_source) in [
+            ("never", "Cedro", "auto", "auto"),
+            ("said", "Nortec", "auto", "auto"),
+            ("alias", "Boreal Sul", "auto", "auto"),
+            ("manual", "Cedro", "manual", "manual"),
+        ] {
+            sqlx::query(
+                "UPDATE meetings SET client = ?, classification_source = ?, title_source = ?,
+                 subject = 'Atualização do Java', category = 'Suporte' WHERE id = ?",
+            )
+            .bind(client)
+            .bind(source)
+            .bind(title_source)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO clients (name, aliases, domains) VALUES ('Boreal Sul', '[\"Boreal\"]', '[]')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let changed = repair_unsupported_clients(&pool).await.unwrap();
+        assert_eq!(changed, vec!["never".to_string()]);
+        let never = store::get_meeting(&pool, "never").await.unwrap().unwrap();
+        assert_eq!(never.client, None);
+        assert!(never.title.starts_with("Suporte · Atualização do Java · "), "{}", never.title);
+        for id in ["said", "alias", "manual"] {
+            assert!(store::get_meeting(&pool, id).await.unwrap().unwrap().client.is_some(), "{id}");
+        }
+        // Runs once: a later wrong client is left for the user.
+        sqlx::query("UPDATE meetings SET client = 'Cedro' WHERE id = 'never'").execute(&pool).await.unwrap();
+        assert!(repair_unsupported_clients(&pool).await.unwrap().is_empty());
     }
 }

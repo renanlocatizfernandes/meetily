@@ -748,6 +748,10 @@ pub fn run() {
             })
             .expect("Failed to initialize database");
 
+            // Uma vez: tira clientes que o modelo escolheu da lista sem que o
+            // nome tenha sido dito na conversa (até a 1.6.1).
+            organize::spawn_client_repair(_app.handle());
+
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
             if let Ok(resource_path) = _app.handle().path().resource_dir() {

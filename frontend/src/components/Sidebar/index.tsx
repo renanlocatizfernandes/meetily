@@ -49,6 +49,7 @@ import { KeyboardShortcutsDialog } from '@/components/Shell/KeyboardShortcutsDia
 import { useAppCommands, useIsMac, useWindowTitle } from '@/hooks/useAppCommands';
 import { getDocumentFind } from '@/lib/documentFind';
 import { shortcutFor, WEBSITE_URL } from '@/lib/appCommands';
+import { clientColorVar } from '@/lib/speakerColors';
 
 const GROUP_BY_OPTIONS: GroupBy[] = ['date', 'client', 'category'];
 
@@ -594,13 +595,20 @@ const Sidebar: React.FC = () => {
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setActiveFilter(selected ? null : chip)}
-                  className={`h-6 max-w-[9rem] shrink-0 truncate rounded-full border px-2 text-xs transition-colors duration-150 ${
+                  className={`flex h-6 max-w-[9rem] shrink-0 items-center gap-1 rounded-full border px-2 text-xs transition-colors duration-150 ${
                     selected
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-sidebar-border text-muted-foreground hover:bg-sidebar-accent hover:text-foreground'
                   }`}
                 >
-                  {chip.value}
+                  {chip.kind === 'client' && (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: clientColorVar(chip.value) }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate">{chip.value}</span>
                 </button>
               );
             })}

@@ -315,6 +315,11 @@ pub async fn write_manual(pool: &SqlitePool, meeting_id: &str, write: &ManualWri
 
 /// `transcript_chunks.meeting_name` mirrors the title, as the summary flow does.
 async fn sync_chunk_name(pool: &SqlitePool, meeting_id: &str) {
+    mirror_title(pool, meeting_id).await;
+}
+
+/// Copies the meeting title to its search chunks.
+pub(crate) async fn mirror_title(pool: &SqlitePool, meeting_id: &str) {
     let synced = sqlx::query(
         "UPDATE transcript_chunks SET meeting_name = (SELECT title FROM meetings WHERE id = ?1) WHERE meeting_id = ?1",
     )

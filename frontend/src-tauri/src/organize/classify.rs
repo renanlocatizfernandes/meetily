@@ -110,7 +110,7 @@ pub fn build_user_prompt(input: &PromptInput<'_>) -> String {
         "\nResponda com este JSON e nada mais:\n\
 {\"cliente\": string|null, \"projeto\": string|null, \"assunto\": string, \"categoria\": string, \"tags\": string[]}\n\n\
 Regras:\n\
-- \"cliente\": a empresa ou pessoa com quem a conversa acontece. Se bater com um nome da lista de clientes conhecidos, use exatamente a grafia da lista. Use null se a conversa for interna ou se não estiver claro. Nunca invente um nome que não aparece no texto.\n\
+- \"cliente\": a empresa ou pessoa com quem a conversa acontece. Só preencha se o nome da empresa ou da pessoa aparecer escrito na transcrição; a lista de clientes conhecidos serve apenas para acertar a grafia, não para escolher um cliente. Se bater com um nome da lista, use exatamente a grafia da lista. Use null se o nome não aparecer, se a conversa for interna ou se não estiver claro. Nunca invente um nome que não aparece no texto.\n\
 - \"projeto\": nome do projeto ou da frente de trabalho como foi dito na conversa (por exemplo \"Piloto planilhas para portal web\"), ou null. Não invente um nome genérico.\n\
 - \"assunto\": de 3 a 8 palavras, objetivo e concreto, dizendo do que a conversa tratou: o produto, a tecnologia, a proposta ou a decisão (por exemplo \"Piloto de migração das planilhas de estoque para portal web\"). Evite palavras vagas como \"desafio\", \"alinhamento\", \"assuntos gerais\" ou \"bate-papo\". Não comece com \"Reunião sobre\", \"Conversa sobre\" nem parecido. Sem data e sem o nome do cliente: o cliente já vai no campo \"cliente\".\n\
 - Se houver resumo salvo, ele é a melhor fonte para o assunto. Na transcrição, ignore os cumprimentos e a conversa de abertura.\n\
@@ -278,10 +278,20 @@ pub fn normalize_category(raw: Option<&str>, categories: &[String]) -> String {
         .unwrap_or_else(|| default_category(categories))
 }
 
+/// True when the client name was said in the conversation (whole words,
+/// ignoring case and accents).
+pub fn client_in_evidence(name: &str, evidence: &str) -> bool {
+    let folded = fold(&squash(name));
+    folded.chars().count() >= 2 && count_term(evidence, &folded) > 0
+}
+
 pub fn normalize_client(raw: Option<String>, rules: &Rules<'_>) -> Option<String> {
     let name = clamp_chars(&squash(&raw?), MAX_NAME_CHARS);
+    // The known list only fixes the spelling. Small models shown the list
+    // pick a name from it for every call, so the name still has to be in
+    // what was said; aliases are tried later by the caller.
     if let Some(known) = match_known_client(&name, rules.known_clients) {
-        return Some(known);
+        return client_in_evidence(&known, rules.evidence).then_some(known);
     }
     let folded = fold(&name);
     if folded.chars().count() < 2
@@ -611,6 +621,28 @@ mod tests {
         assert_eq!(seen.client.as_deref(), Some("Acme Ltda"));
         assert_eq!(seen.category, "Outros");
         assert!(seen.tags.is_empty());
+    }
+
+    #[test]
+    fn a_known_client_that_was_never_said_is_not_used() {
+        // Small models shown the known list answer with one of its names for
+        // every call. The list fixes spelling; it is not evidence.
+        let categories = categories();
+        let known = known();
+        let evidence = fold("Revisamos o deploy do Java e a fila de chamados da semana.");
+        let rules = Rules { known_clients: &known, categories: &categories, evidence: &evidence };
+        let parsed = parse_classification(
+            r#"{"cliente": "Cedro", "assunto": "Atualização do Java", "categoria": "Suporte"}"#,
+            &rules,
+        )
+        .unwrap();
+        assert_eq!(parsed.client, None);
+        assert_eq!(parsed.category, "Suporte");
+        // A name inside another word ("cedros") is not a mention either.
+        let evidence = fold("Plantamos cedros no jardim.");
+        let rules = Rules { known_clients: &known, categories: &categories, evidence: &evidence };
+        let parsed = parse_classification(r#"{"cliente": "cedro", "assunto": "Jardim"}"#, &rules).unwrap();
+        assert_eq!(parsed.client, None);
     }
 
     #[test]
