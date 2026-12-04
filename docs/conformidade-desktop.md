@@ -4,6 +4,12 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 3/dez/2026: barra lateral focada nas conversas
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Barra lateral (§9) | O topo ficou com Nova reunião, um botão de ícone para Importar áudio e uma busca só. Saíram da lista de navegação: Reuniões (a lista está logo abaixo), Configurações (já no rodapé), Buscar / Perguntar e Perguntar às reuniões (a busca da barra pergunta: botão ✦, a linha "Perguntar às reuniões" ou Enter numa frase com "?" abre o chat de /ask com a pergunta), Clientes (agora em "Agrupar por" > Gerenciar clientes…). Agenda e Tarefas viraram ícones no cabeçalho de Conversas. A barra recolhida segue o mesmo corte, com Configurações no rodapé. Comandos e atalhos não mudaram: ⌘1–⌘5, ⌘O e ⌘K continuam; ⇧⌘F agora leva o foco para a busca da barra quando ela está aberta. | `Sidebar/index.tsx`, `Ask/AskPanel.tsx` |
+
 ## Rodada de 3/dez/2026: página da reunião
 
 | Área | Mudança | Onde |

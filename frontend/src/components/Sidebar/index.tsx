@@ -7,15 +7,14 @@ import {
   Check,
   ListChecks,
   ListFilter,
-  MessageCircleQuestion,
   MessagesSquare,
   Mic,
-  NotebookText,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
   Settings,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
@@ -33,6 +32,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ThemeSwitch } from '@/components/Shell/ThemeSwitch';
@@ -52,33 +52,6 @@ import { shortcutFor, WEBSITE_URL } from '@/lib/appCommands';
 
 const GROUP_BY_OPTIONS: GroupBy[] = ['date', 'client', 'category'];
 
-
-interface NavItemProps {
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  shortcut?: string;
-  onClick: () => void;
-}
-
-function NavItem({ icon, label, active = false, shortcut, onClick }: NavItemProps) {
-  return (
-    <button
-      type="button"
-      aria-current={active ? 'page' : undefined}
-      onClick={onClick}
-      className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors duration-150 [&_svg]:size-4 [&_svg]:shrink-0 ${
-        active
-          ? 'bg-sidebar-accent font-medium text-foreground'
-          : 'text-sidebar-foreground hover:bg-sidebar-accent/70'
-      }`}
-    >
-      {icon}
-      <span className="truncate">{label}</span>
-      {shortcut && <kbd className="ml-auto font-sans text-xs text-muted-foreground">{shortcut}</kbd>}
-    </button>
-  );
-}
 
 const Sidebar: React.FC = () => {
   const router = useRouter();
@@ -169,9 +142,34 @@ const Sidebar: React.FC = () => {
     if (openMeetingRow) action(openMeetingRow);
   };
 
+  // A busca da barra também pergunta: o botão ✦ (ou Enter numa frase com "?")
+  // abre o chat de /ask já com a pergunta.
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const canAsk = toggles.meetingSearch;
+  const askMeetings = useCallback((raw = '') => {
+    if (!toggles.meetingSearch) {
+      toast.info('Perguntar às reuniões está desligado', {
+        description: 'Ligue o recurso em Configurações para usar.',
+      });
+      return;
+    }
+    const question = raw.trim();
+    router.push(question ? `/ask?q=${encodeURIComponent(question)}` : '/ask');
+    if (question) setSearchQuery('');
+  }, [router, toggles.meetingSearch]);
+
   // Comandos do app: menu bar do Mac, atalhos no Windows/Linux e ⌘K / Ctrl+K
   // (src/lib/appCommands.ts). Mesmas ações dos botões desta barra.
   const openSearch = useCallback(() => setSearchDialogOpen(true), []);
+  // ⇧⌘F / Ctrl+Shift+F: com a barra aberta, vai para a busca dela.
+  const focusSearch = useCallback(() => {
+    if (!isCollapsed && searchInputRef.current) {
+      searchInputRef.current.focus();
+      searchInputRef.current.select();
+    } else {
+      openSearch();
+    }
+  }, [isCollapsed, openSearch]);
   useAppCommands({
     settings: goToSettings,
     // ⌘N só abre uma reunião nova, como o botão. Gravar fica em ⇧⌘R e no botão Gravar.
@@ -187,7 +185,7 @@ const Sidebar: React.FC = () => {
     },
     find_next: () => getDocumentFind()?.next(),
     find_previous: () => getDocumentFind()?.previous(),
-    search: openSearch,
+    search: focusSearch,
     command_palette: openSearch,
     toggle_sidebar: toggleCollapse,
     zoom_in: zoomIn,
@@ -197,12 +195,7 @@ const Sidebar: React.FC = () => {
     go_agenda: () => router.push('/agenda'),
     go_tasks: () => router.push('/tasks'),
     go_clients: () => router.push('/clients'),
-    go_ask: () => {
-      if (toggles.meetingSearch) router.push('/ask');
-      else toast.info('Perguntar às reuniões está desligado', {
-        description: 'Ligue o recurso em Configurações para usar.',
-      });
-    },
+    go_ask: () => askMeetings(),
     back: () => router.back(),
     forward: () => window.history.forward(),
     shortcuts: () => setShortcutsOpen(true),
@@ -389,38 +382,19 @@ const Sidebar: React.FC = () => {
         >
           <Plus />
         </IconButton>
-        <IconButton label={`Buscar ou perguntar (${shortcutFor('command_palette', isMac)})`} tooltipSide="right" onClick={() => setSearchDialogOpen(true)}>
+        <IconButton label={`Buscar nas reuniões (${shortcutFor('command_palette', isMac)})`} tooltipSide="right" onClick={() => setSearchDialogOpen(true)}>
           <Search />
         </IconButton>
-        {toggles.meetingSearch && (
-          <IconButton label="Perguntar às reuniões" tooltipSide="right" active={isAskPage} onClick={() => router.push('/ask')}>
-            <MessageCircleQuestion />
+        {canAsk && (
+          <IconButton label="Perguntar às reuniões" tooltipSide="right" active={isAskPage} onClick={() => askMeetings()}>
+            <Sparkles />
           </IconButton>
         )}
-        <IconButton
-          label="Reuniões"
-          tooltipSide="right"
-          active={isHomePage || isMeetingPage}
-          onClick={toggleCollapse}
-        >
-          <NotebookText />
-        </IconButton>
         <IconButton label="Agenda" tooltipSide="right" active={isAgendaPage} onClick={() => router.push('/agenda')}>
           <CalendarDays />
         </IconButton>
         <IconButton label="Tarefas" tooltipSide="right" active={isTasksPage} onClick={() => router.push('/tasks')}>
           <ListChecks />
-        </IconButton>
-        <IconButton label="Clientes" tooltipSide="right" active={isClientsPage} onClick={() => router.push('/clients')}>
-          <Building2 />
-        </IconButton>
-        {betaFeatures.importAndRetranscribe && (
-          <IconButton label="Importar áudio" tooltipSide="right" onClick={() => openImportDialog()}>
-            <Upload />
-          </IconButton>
-        )}
-        <IconButton label="Configurações" tooltipSide="right" active={isSettingsPage} onClick={goToSettings}>
-          <Settings />
         </IconButton>
 
         <div className="mt-auto flex flex-col items-center gap-1">
@@ -439,6 +413,9 @@ const Sidebar: React.FC = () => {
           <ThemeSwitch compact />
           <IconButton label="Enviar feedback" tooltipSide="right" active={isFeedbackPage} onClick={goToFeedback}>
             <MessagesSquare />
+          </IconButton>
+          <IconButton label="Configurações" tooltipSide="right" active={isSettingsPage} onClick={goToSettings}>
+            <Settings />
           </IconButton>
         </div>
         {sharedOverlays}
@@ -464,73 +441,114 @@ const Sidebar: React.FC = () => {
         </div>
       </div>
 
+      {/* Topo enxuto: criar, importar e uma busca só. Configurações, feedback e
+          tema ficam no rodapé; Perguntar sai da própria busca. */}
       <div className="shrink-0 space-y-2 px-2">
-        <Button className="h-8 w-full justify-start gap-2 px-2.5 text-[13px]" onClick={startNewMeeting}>
-          <Plus />
-          Nova reunião
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button className="h-8 min-w-0 flex-1 justify-start gap-2 px-2.5 text-[13px]" onClick={startNewMeeting}>
+            <Plus />
+            Nova reunião
+          </Button>
+          {betaFeatures.importAndRetranscribe && (
+            <IconButton
+              label={`Importar áudio (${shortcutFor('import_audio', isMac)})`}
+              onClick={() => openImportDialog()}
+              className="border border-sidebar-border"
+            >
+              <Upload />
+            </IconButton>
+          )}
+        </div>
 
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <input
+            ref={searchInputRef}
             type="search"
             value={searchQuery}
             onChange={(event) => handleSearchChange(event.target.value)}
-            placeholder="Buscar nas reuniões"
-            aria-label="Buscar nas reuniões"
-            className="h-8 w-full rounded-lg border border-sidebar-border bg-background/60 pl-8 pr-8 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+            onKeyDown={(event) => {
+              // Enter numa pergunta ("…?") vai para o chat; Esc limpa.
+              if (event.key === 'Enter' && canAsk && /\?\s*$/.test(searchQuery)) {
+                event.preventDefault();
+                askMeetings(searchQuery);
+              } else if (event.key === 'Escape' && searchQuery) {
+                event.preventDefault();
+                handleSearchChange('');
+              }
+            }}
+            placeholder={canAsk ? 'Buscar ou perguntar' : 'Buscar nas reuniões'}
+            aria-label={canAsk ? 'Buscar nas reuniões ou perguntar a elas' : 'Buscar nas reuniões'}
+            className={`h-8 w-full rounded-lg border border-sidebar-border bg-background/60 pl-8 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden ${
+              canAsk ? 'pr-14' : 'pr-8'
+            }`}
           />
-          {searchQuery && (
-            <button
-              type="button"
-              aria-label="Limpar busca"
-              onClick={() => void handleSearchChange('')}
-              className="absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Limpar busca"
+                onClick={() => void handleSearchChange('')}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {canAsk && (
+              <IconButton
+                label={searchQuery.trim() ? 'Perguntar às reuniões' : 'Abrir o chat com as reuniões'}
+                size="sm"
+                active={isAskPage}
+                onClick={() => askMeetings(searchQuery)}
+                className="h-6 w-6 text-brand [&_svg]:size-3.5"
+              >
+                <Sparkles />
+              </IconButton>
+            )}
+          </div>
         </div>
 
-        <nav aria-label="Navegação principal" className="space-y-0.5">
-          <NavItem
-            icon={<NotebookText />}
-            label="Reuniões"
-            shortcut={shortcutFor('go_meetings', isMac)}
-            active={isHomePage || isMeetingPage}
-            onClick={() => router.push('/')}
-          />
-          <NavItem icon={<CalendarDays />} label="Agenda" shortcut={shortcutFor('go_agenda', isMac)} active={isAgendaPage} onClick={() => router.push('/agenda')} />
-          <NavItem icon={<ListChecks />} label="Tarefas" shortcut={shortcutFor('go_tasks', isMac)} active={isTasksPage} onClick={() => router.push('/tasks')} />
-          <NavItem icon={<Building2 />} label="Clientes" shortcut={shortcutFor('go_clients', isMac)} active={isClientsPage} onClick={() => router.push('/clients')} />
-          <NavItem
-            icon={<Search />}
-            label="Buscar / Perguntar"
-            shortcut={shortcutFor('command_palette', isMac)}
-            onClick={() => setSearchDialogOpen(true)}
-          />
-          {toggles.meetingSearch && (
-            <NavItem
-              icon={<MessageCircleQuestion />}
-              label="Perguntar às reuniões"
-              active={isAskPage}
-              onClick={() => router.push('/ask')}
-            />
-          )}
-          {betaFeatures.importAndRetranscribe && (
-            <NavItem icon={<Upload />} label="Importar áudio" onClick={() => openImportDialog()} />
-          )}
-          <NavItem icon={<Settings />} label="Configurações" shortcut={shortcutFor('settings', isMac)} active={isSettingsPage} onClick={goToSettings} />
-        </nav>
+        {canAsk && trimmedQuery && (
+          <button
+            type="button"
+            onClick={() => askMeetings(searchQuery)}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              Perguntar às reuniões: <span className="text-foreground">“{trimmedQuery}”</span>
+            </span>
+            <kbd className="font-sans text-[11px]">↵</kbd>
+          </button>
+        )}
       </div>
 
-      {/* Conversas */}
-      <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-sidebar-border">
-        <div className="flex h-9 shrink-0 items-center justify-between pl-4 pr-2">
-          <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+      {/* Conversas: a maior parte da barra */}
+      <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-sidebar-border">
+        <div className="flex h-9 shrink-0 items-center justify-between gap-1 pl-4 pr-2">
+          <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
             Conversas
             {trimmedQuery && isSearching && <span className="animate-pulse font-normal">buscando…</span>}
           </span>
+          <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton
+            label={`Agenda (${shortcutFor('go_agenda', isMac)})`}
+            size="sm"
+            active={isAgendaPage}
+            onClick={() => router.push('/agenda')}
+            className="text-muted-foreground [&_svg]:size-3.5"
+          >
+            <CalendarDays />
+          </IconButton>
+          <IconButton
+            label={`Tarefas (${shortcutFor('go_tasks', isMac)})`}
+            size="sm"
+            active={isTasksPage}
+            onClick={() => router.push('/tasks')}
+            className="text-muted-foreground [&_svg]:size-3.5"
+          >
+            <ListChecks />
+          </IconButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -554,12 +572,20 @@ const Sidebar: React.FC = () => {
                   {groupBy === option && <Check className="text-brand" />}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => router.push('/clients')}>
+                <Building2 />
+                <span className="flex-1">Gerenciar clientes…</span>
+                <span className="text-xs text-muted-foreground">{shortcutFor('go_clients', isMac)}</span>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </div>
         </div>
 
         {filterChips.length > 0 && (
-          <div className="flex max-h-[3.75rem] shrink-0 flex-wrap gap-1 overflow-y-auto px-3 pb-2 custom-scrollbar" aria-label="Filtros">
+          // Uma linha só, rolando de lado: os filtros não roubam espaço da lista.
+          <div className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Filtros">
             {filterChips.map((chip) => {
               const selected = activeFilter?.kind === chip.kind && activeFilter.value === chip.value;
               return (
