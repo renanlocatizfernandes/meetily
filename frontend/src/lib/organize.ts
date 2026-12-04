@@ -24,6 +24,8 @@ export interface MeetingOrg {
   classificationSource: ClassificationSource;
   pinned: boolean;
   durationSeconds: number | null;
+  /** Assunto achado na organização: o título automático sem cliente e data. */
+  subject?: string | null;
 }
 
 export interface FacetCount {
@@ -105,6 +107,7 @@ export function normalizeMeetingOrg(raw: unknown): MeetingOrg | null {
     classificationSource: classificationSource === 'auto' || classificationSource === 'manual' ? classificationSource : 'none',
     pinned: item.pinned === true,
     durationSeconds: typeof item.durationSeconds === 'number' ? item.durationSeconds : null,
+    subject: asString(item.subject),
   };
 }
 
@@ -363,6 +366,7 @@ export function meetingMatchesQuery(meeting: MeetingOrg, query: string): boolean
   if (terms.length === 0) return true;
   const haystack = fold([
     meeting.title,
+    meeting.subject ?? '',
     meeting.client ?? '',
     meeting.project ?? '',
     meeting.category ?? '',
@@ -393,6 +397,33 @@ export function formatDuration(seconds: number | null): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/**
+ * Primeira linha na lista: o assunto, quando o título é automático. O título
+ * inteiro ("Cliente · Assunto · 03/12/2026") repete o cliente e a data, que a
+ * segunda linha já mostra, e corta o assunto na barra lateral estreita.
+ */
+export function meetingListTitle(meeting: MeetingOrg): string {
+  const subject = meeting.subject?.trim();
+  if (meeting.titleSource === 'auto' && subject) {
+    return subject.charAt(0).toLocaleUpperCase('pt-BR') + subject.slice(1);
+  }
+  return meeting.title.trim() || 'Reunião sem título';
+}
+
+/** Categorias que não dizem nada na lista. */
+const QUIET_CATEGORIES = new Set(['outros', 'cliente']);
+
+/**
+ * Segunda linha na lista, sem o cliente (que vai à parte, com a cor dele):
+ * a categoria só quando não há cliente e ela diz algo, a data e a duração.
+ */
+export function meetingListDetail(meeting: MeetingOrg, now: Date = new Date()): string {
+  const category = !meeting.client && meeting.category && !QUIET_CATEGORIES.has(fold(meeting.category)) ? meeting.category : null;
+  return [category, formatMeetingWhen(meeting.createdAt, now), formatDuration(meeting.durationSeconds)]
+    .filter((part): part is string => Boolean(part))
+    .join(' · ');
 }
 
 /** Segunda linha da conversa: cliente · categoria · data (omite o que faltar). */

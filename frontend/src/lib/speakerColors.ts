@@ -65,3 +65,11 @@ export function speakerColorVar(slot: number): string {
 export function speakerColorStyle(slot: number | undefined): CSSProperties | undefined {
   return slot ? { color: speakerColorVar(slot) } : undefined;
 }
+
+/**
+ * Cor de um cliente na lista de conversas: a mesma paleta das pessoas, pelo
+ * hash do nome, então o cliente tem sempre a mesma cor.
+ */
+export function clientColorVar(name: string): string {
+  return speakerColorVar((speakerHash(name) % SPEAKER_COLOR_COUNT) + 1);
+}
