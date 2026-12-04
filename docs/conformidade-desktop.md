@@ -4,6 +4,13 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 4/dez/2026: ajuda ao vivo por reunião (versão 1.6.3)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Ajuda ao vivo | Vale para uma reunião só. Toda gravação começa com ela desligada, e ela volta a desligada no fim da gravação (parada pelo usuário, pela bandeja, pela gravação automática ou por perda de áudio) e ao abrir o app depois de uma gravação interrompida. Uma migração desliga uma vez quem tinha deixado ligada para todas as reuniões. Modelo, idioma, frequência e atalho não mudam. | `live_assist/settings_store.rs`, `live_assist/service.rs`, `recording_commands.rs`, `lib.rs`, `recording_marker.rs` |
+| Controles (§9, §12) | Durante a gravação, a barra de gravação mostra "Ligar ajuda ao vivo" (ponto vazado) quando ela está desligada; o clique liga para a reunião e abre o painel. O painel ganhou "Ligar nesta reunião" e "Desligar". Em Configurações o interruptor diz "Ligar na próxima reunião" (ou "Ligada nesta reunião" durante a gravação). A janela sempre visível segue a mudança feita na janela principal. Nenhum comando nem atalho mudou. | `app/page.tsx`, `LiveAssist/LiveAssistPanel.tsx`, `LiveAssist/LiveAssistSettings.tsx`, `contexts/LiveAssistContext.tsx` |
+
 ## Rodada de 3/dez/2026: barra lateral focada nas conversas
 
 | Área | Mudança | Onde |

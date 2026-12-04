@@ -625,6 +625,7 @@ pub fn run() {
             }
 
             log::info!("Starting application...");
+            let interrupted_recording = recording_marker::left_over(_app.handle());
             recording_marker::start(_app.handle());
 
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -751,6 +752,12 @@ pub fn run() {
             // Uma vez: tira clientes que o modelo escolheu da lista sem que o
             // nome tenha sido dito na conversa (até a 1.6.1).
             organize::spawn_client_repair(_app.handle());
+
+            // A ajuda ao vivo vale para uma reunião. Se o app fechou no meio de
+            // uma gravação, aquela reunião acabou: desliga antes de abrir a janela.
+            if interrupted_recording {
+                tauri::async_runtime::block_on(live_assist::switch_off_after_interrupted_meeting(_app.handle()));
+            }
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");

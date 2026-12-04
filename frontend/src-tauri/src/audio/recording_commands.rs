@@ -953,6 +953,8 @@ async fn stop_recording_for_session<R: Runtime>(
         }
     }
     crate::live_assist::on_recording_stopped(&app);
+    // A ajuda ao vivo vale só para a reunião em que foi ligada.
+    crate::live_assist::switch_off_for_next_meeting(&app);
 
     // Step 2: Signal transcription workers to finish processing ALL queued chunks
     let _ = app.emit(

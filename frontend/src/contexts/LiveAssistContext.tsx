@@ -50,6 +50,13 @@ export interface LiveAssistStatus {
   note: string | null;
 }
 
+// Sent by the Rust core when a recording ends (or the app opens) and the live
+// help goes back to off: it is turned on for one meeting at a time.
+const SWITCHED_OFF_EVENT = 'live-assist-switched-off';
+// Sent between webviews so the always-on-top window follows a change made in
+// the main one, and the other way around.
+const SETTINGS_CHANGED_EVENT = 'live-assist-settings-changed';
+
 const DEFAULT_SETTINGS: LiveAssistSettings = {
   enabled: false,
   model: 'llama3.2:latest',
@@ -62,6 +69,8 @@ interface LiveAssistContextValue {
   settings: LiveAssistSettings;
   settingsLoaded: boolean;
   saveSettings: (next: LiveAssistSettings) => Promise<void>;
+  /** Turns the live help on or off. On lasts until the recording ends. */
+  setEnabled: (enabled: boolean) => Promise<void>;
   items: LiveAssistItem[];
   pinItem: (id: string, pinned: boolean) => void;
   dismissItem: (id: string) => void;
@@ -151,6 +160,15 @@ export function LiveAssistProvider({ children }: { children: React.ReactNode }) 
           setPanelOpenState((open) => open || !panelDismissed.current);
         },
       );
+      const switchedOff = await listen(SWITCHED_OFF_EVENT, () => {
+        setSettings((current) => ({ ...current, enabled: false }));
+        setStatus((current) => ({ ...current, enabled: false }));
+      });
+      const settingsChanged = await listen<{ origin: string; settings: LiveAssistSettings }>(SETTINGS_CHANGED_EVENT, (event) => {
+        if (!event.payload?.settings || event.payload.origin === windowLabel()) return;
+        setSettings(event.payload.settings);
+        setStatus((current) => ({ ...current, enabled: event.payload.settings.enabled }));
+      });
       const statuses = await listen<LiveAssistStatus>('live-assist-status', (event) => {
         setStatus(event.payload);
         if (!event.payload?.recording) setContextSummary(null);
@@ -227,9 +245,11 @@ export function LiveAssistProvider({ children }: { children: React.ReactNode }) 
         actions();
         requests();
         snapshots();
+        switchedOff();
+        settingsChanged();
         return;
       }
-      unlisteners.push(updates, statuses, contexts, alerts, toggles, actions, requests, snapshots);
+      unlisteners.push(updates, statuses, contexts, alerts, toggles, actions, requests, snapshots, switchedOff, settingsChanged);
       // A window that just opened asks the other one for what is already on screen.
       safeEmit(STATE_REQUEST_EVENT, { origin: self } satisfies StateRequest);
     };
@@ -245,7 +265,13 @@ export function LiveAssistProvider({ children }: { children: React.ReactNode }) 
     const saved = await invoke<LiveAssistSettings>('save_live_assist_settings', { settings: next });
     setSettings(saved);
     setStatus((current) => ({ ...current, enabled: saved.enabled }));
+    safeEmit(SETTINGS_CHANGED_EVENT, { origin: windowLabel(), settings: saved });
   }, []);
+
+  const setEnabled = useCallback(
+    (enabled: boolean) => saveSettings({ ...settings, enabled }),
+    [settings, saveSettings],
+  );
 
   // Before the app suggested a model for the live help alone, the big model
   // of the summaries was also put in the live help. Whoever still has it there
@@ -346,6 +372,7 @@ export function LiveAssistProvider({ children }: { children: React.ReactNode }) 
         settings,
         settingsLoaded,
         saveSettings,
+        setEnabled,
         items,
         pinItem,
         dismissItem,

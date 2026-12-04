@@ -73,7 +73,8 @@ export function LiveAssistSettings() {
       <div className="space-y-4">
         <SettingSwitch
           id="live-assist-enabled"
-          label="Ativar ajuda ao vivo"
+          label={isRecording ? 'Ligada nesta reunião' : 'Ligar na próxima reunião'}
+          hint="Toda reunião começa com a ajuda desligada. Ligada, ela vale até o fim da gravação; também dá para ligar pelo botão da barra de gravação."
           checked={draft.enabled}
           onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
         />

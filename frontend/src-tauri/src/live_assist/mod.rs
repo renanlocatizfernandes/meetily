@@ -35,4 +35,6 @@ pub use commands::{
     get_live_assist_context, get_live_assist_context_settings, get_live_assist_settings, open_live_assist_window,
     save_live_assist_context_settings, save_live_assist_settings,
 };
-pub use service::{on_recording_started, on_recording_stopped};
+pub use service::{
+    on_recording_started, on_recording_stopped, switch_off_after_interrupted_meeting, switch_off_for_next_meeting,
+};

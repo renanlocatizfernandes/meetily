@@ -16,6 +16,12 @@ fn marker_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join(FILE_NAME))
 }
 
+/// `true` quando sobrou um marcador da execução anterior: o app fechou no meio
+/// de uma gravação. Chamar antes de `start`, que apaga o marcador.
+pub fn left_over<R: Runtime>(app: &AppHandle<R>) -> bool {
+    marker_path(app).is_some_and(|path| path.exists())
+}
+
 /// Remove um marcador que sobrou de uma execução anterior e passa a manter o
 /// arquivo em sincronia com o estado de gravação.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
