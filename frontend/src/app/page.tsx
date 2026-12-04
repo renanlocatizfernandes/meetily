@@ -71,7 +71,7 @@ export default function Home() {
   } = useTranscriptRecovery();
 
   const router = useRouter();
-  const { settings: liveAssistSettings, status: liveAssistStatus, panelOpen, setPanelOpen } = useLiveAssist();
+  const { settings: liveAssistSettings, status: liveAssistStatus, panelOpen, setPanelOpen, setEnabled: setLiveAssistEnabled } = useLiveAssist();
 
   useEffect(() => {
     // Track page view
@@ -195,7 +195,17 @@ export default function Home() {
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
 
-  const isHelpVisible = recordingState.isRecording && liveAssistSettings.enabled;
+  // The live help starts off in every meeting; the button turns it on for this one.
+  const isHelpOn = recordingState.isRecording && liveAssistSettings.enabled;
+  const turnHelpOn = async () => {
+    try {
+      await setLiveAssistEnabled(true);
+      setPanelOpen(true);
+    } catch (error) {
+      console.error('Falha ao ligar a ajuda ao vivo', error);
+      toast.error('Não foi possível ligar a ajuda ao vivo');
+    }
+  };
   const elapsedLabel = formatElapsed(recordingState.activeDuration);
   const hasLiveTitle = recordingState.isRecording && meetingTitle && meetingTitle !== '+ New Call';
 
@@ -260,7 +270,7 @@ export default function Home() {
                 className="pointer-events-auto flex h-14 max-w-full items-center gap-1 rounded-full border bg-card pl-3 pr-2 shadow-[0_4px_20px_hsl(0_0%_0%/0.08)]"
               >
                 <RecursosBar />
-                {isHelpVisible && (
+                {isHelpOn && (
                   <button
                     type="button"
                     aria-pressed={panelOpen}
@@ -271,6 +281,17 @@ export default function Home() {
                   >
                     <span className={`h-2 w-2 rounded-full ${liveAssistStatus.busy ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden="true" />
                     Ajuda ao vivo
+                  </button>
+                )}
+                {recordingState.isRecording && !liveAssistSettings.enabled && (
+                  <button
+                    type="button"
+                    onClick={turnHelpOn}
+                    title="Liga a ajuda ao vivo só nesta reunião"
+                    className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground"
+                  >
+                    <span className="h-2 w-2 rounded-full border border-muted-foreground/60" aria-hidden="true" />
+                    Ligar ajuda ao vivo
                   </button>
                 )}
                 <span className="mx-1 h-6 w-px bg-border" aria-hidden="true" />

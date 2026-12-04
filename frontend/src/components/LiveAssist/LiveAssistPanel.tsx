@@ -2,6 +2,7 @@
 
 import { Copy, Pin, PinOff, X, AppWindow, ChevronRight, Eraser } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import { LiveAssistItem, LiveAssistSection, useLiveAssist } from '@/contexts/LiveAssistContext';
 import { RecursosBar } from '@/components/Recursos/RecursosBar';
 import { ProvisionalItem } from '@/components/LiveAssist/ProvisionalItem';
@@ -70,7 +71,7 @@ function ItemCard({
 
 export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
   const { items, pinItem, dismissItem, panelOpen, setPanelOpen, status, openAlwaysOnTop, settings } = useLiveAssist();
-  const { partials, shortcut, clearItems, contextSummary } = useLiveAssist();
+  const { partials, shortcut, clearItems, contextSummary, setEnabled } = useLiveAssist();
   const shortcutHint = shortcut.status && !shortcut.status.registered
     ? 'Atalho indisponível. Ajuste nas configurações.'
     : `Atalho: ${shortcutText(shortcut.accelerator)}`;
@@ -83,6 +84,14 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
   if (!floating && !panelOpen) {
     return null;
   }
+
+  const switchHelp = async (enabled: boolean) => {
+    try {
+      await setEnabled(enabled);
+    } catch {
+      toast.error(enabled ? 'Não foi possível ligar a ajuda ao vivo' : 'Não foi possível desligar a ajuda ao vivo');
+    }
+  };
 
   const copy = async (text: string) => {
     try {
@@ -116,6 +125,16 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
           )}
           {status.busy && <span className="text-gray-500">Preparando sugestões…</span>}
           {active && <UsageBadge usage={usage} />}
+          {active && (
+            <button
+              type="button"
+              className="font-medium text-muted-foreground hover:text-foreground hover:underline"
+              onClick={() => switchHelp(false)}
+              title="Desliga até o fim desta reunião"
+            >
+              Desligar
+            </button>
+          )}
         </div>
         {status.note && <p className="mt-2 text-xs text-amber-700">{status.note}</p>}
         <div className="mt-3"><RecursosBar /></div>
@@ -139,6 +158,12 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
       <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
         {!status.recording && (
           <p className="text-sm text-gray-500">Comece uma gravação para receber sugestões.</p>
+        )}
+        {status.recording && !settings.enabled && (
+          <div className="space-y-2 rounded-xl border bg-white p-3">
+            <p className="text-sm text-gray-700">A ajuda ao vivo está desligada nesta reunião.</p>
+            <Button size="sm" onClick={() => switchHelp(true)}>Ligar nesta reunião</Button>
+          </div>
         )}
         {active && <RecapCard disabled={false} paid={cloud} />}
         <SmartAlerts alerts={alerts} onDismiss={dismissAlert} onClear={clearAlerts} canAnswer={active} />

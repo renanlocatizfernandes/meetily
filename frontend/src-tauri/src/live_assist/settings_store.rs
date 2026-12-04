@@ -98,3 +98,48 @@ pub async fn save_settings(pool: &SqlitePool, settings: &LiveAssistSettings) -> 
     .await?;
     Ok(())
 }
+
+/// A ajuda ao vivo vale para uma reunião só: ao fim de cada gravação (e na
+/// abertura do app, caso ele tenha fechado no meio de uma) ela volta a ficar
+/// desligada. Devolve `true` quando estava ligada.
+pub async fn switch_off(pool: &SqlitePool) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE live_assist_settings SET enabled = 0 WHERE id = '1' AND enabled <> 0")
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_live_help_starts_off_and_switch_off_keeps_the_rest() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+        // Instalação nova: desligada, e desligar de novo não muda nada.
+        assert!(!load_settings(&pool).await.unwrap().enabled);
+        assert!(!switch_off(&pool).await.unwrap());
+
+        // Ligada para uma reunião, com outras escolhas do usuário.
+        let on = LiveAssistSettings {
+            enabled: true,
+            frequency: "alta".to_string(),
+            meeting_context: "Pauta da Nortec".to_string(),
+            ..LiveAssistSettings::default()
+        }
+        .normalized();
+        save_settings(&pool, &on).await.unwrap();
+        assert!(load_settings(&pool).await.unwrap().enabled);
+
+        // Fim da reunião: só o interruptor volta a desligado.
+        assert!(switch_off(&pool).await.unwrap());
+        let after = load_settings(&pool).await.unwrap();
+        assert_eq!(after, LiveAssistSettings { enabled: false, ..on });
+    }
+}

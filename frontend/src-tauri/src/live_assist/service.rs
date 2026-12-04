@@ -26,7 +26,7 @@ use super::memory_guard::{self, MemoryState};
 use super::parse::parse_assist_json;
 use super::partial::{extract_partial_items, section_for_kind, PartialItem};
 use super::prompt::{system_prompt, user_prompt};
-use super::settings_store::{load_settings, LiveAssistSettings};
+use super::settings_store::{load_settings, switch_off, LiveAssistSettings};
 use super::contradiction::find_divergence;
 use super::recap::{
     answer_system_prompt, build_answer_prompt, build_recap_prompt, clamp_minutes, parse_bullets, AnswerResult,
@@ -486,6 +486,40 @@ pub fn on_recording_stopped<R: Runtime>(app: &AppHandle<R>) {
         *slot = None;
     }
     emit_status(app, false, false, false, None);
+}
+
+/// Event sent when the live help goes back to off by itself, so every window
+/// shows the switch off without reloading.
+pub const SWITCHED_OFF_EVENT: &str = "live-assist-switched-off";
+
+/// At startup, when the app closed in the middle of a recording: the meeting in
+/// which the help was turned on is over. Runs before any window loads, so no
+/// event is needed.
+pub async fn switch_off_after_interrupted_meeting<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(pool) = pool_of(app) else {
+        return;
+    };
+    if let Err(error) = switch_off(&pool).await {
+        warn!("Live assist was not switched off after an interrupted recording ({error})");
+    }
+}
+
+/// The live help is turned on for one meeting. Called when a recording ends.
+pub fn switch_off_for_next_meeting<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(pool) = pool_of(app) else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match switch_off(&pool).await {
+            Ok(true) => {
+                let _ = app.emit(SWITCHED_OFF_EVENT, ());
+                debug!("Live assist switched off until the user turns it on again");
+            }
+            Ok(false) => {}
+            Err(error) => warn!("Live assist was not switched off ({error})"),
+        }
+    });
 }
 
 /// Drops the live model from the local Ollama. A cloud provider has nothing to drop.
