@@ -77,6 +77,10 @@ export function AskPanel({ meetingId = null }: AskPanelProps) {
 
   const notice = useMemo(() => consumptionNotice(status), [status]);
 
+  // Pergunta vinda da busca da barra lateral (/ask?q=…): enviada uma vez,
+  // depois que o status diz se há modelo configurado.
+  const initialQuestionSent = useRef(false);
+
   const openCitation = useCallback(
     (citation: AskCitation) => {
       setCurrentMeeting({ id: citation.meetingId, title: citation.meetingTitle });
@@ -105,6 +109,19 @@ export function AskPanel({ meetingId = null }: AskPanelProps) {
     },
     [busy, meetingId, refreshStatus, turns, useLlm],
   );
+
+  useEffect(() => {
+    if (meetingId || !status || initialQuestionSent.current) return;
+    initialQuestionSent.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const question = params.get('q')?.trim();
+    if (!question) return;
+    // Tira o ?q= do endereço: voltar para esta página não pergunta de novo.
+    params.delete('q');
+    const rest = params.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    void send(question);
+  }, [meetingId, status, send]);
 
   const rebuild = useCallback(async () => {
     setRebuilding(true);
