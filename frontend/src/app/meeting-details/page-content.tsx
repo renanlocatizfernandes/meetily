@@ -8,7 +8,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
-import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
+import { MeetingTabs, readStoredMeetingTab, writeStoredMeetingTab, type MeetingTab } from '@/components/MeetingDetails/MeetingTabs';
+import { ConversationView } from '@/components/MeetingDetails/ConversationView';
+import { PeopleAndTasks } from '@/components/MeetingDetails/PeopleAndTasks';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 
 // Custom hooks
@@ -76,12 +78,13 @@ export default function PageContent({
   // State
   const [customPrompt, setCustomPrompt] = useState<string>('');
   const isRecording = false;
-  const [activeTab, setActiveTab] = useState<MeetingDetailsTab>('transcript');
+  // Aba aberta: a última escolhida (vale para todas as reuniões); sem escolha, o resumo.
+  const [activeTab, setActiveTab] = useState<MeetingTab>(() => readStoredMeetingTab());
+  // Muda quando as vozes mudam (nome dado, vozes recuperadas): a Conversa relê.
+  const [speakersVersion, setSpeakersVersion] = useState(0);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
-  const autoSwitchedSummaryMeetingIdsRef = useRef(new Set<string>());
-  const manuallySelectedTabMeetingIdsRef = useRef(new Set<string>());
   const autoGenerationStartedMeetingIdRef = useRef<string | null>(null);
 
   // Sidebar context
@@ -91,7 +94,11 @@ export default function PageContent({
   const contentRef = useRef<HTMLDivElement>(null);
 
   // Busca dentro da reunião (⌘F / Ctrl+F): transcrição e resumo.
-  const revealTab = useCallback((tab: MeetingDetailsTab) => setActiveTab(tab), []);
+  const revealTab = useCallback((tab: 'transcript' | 'summary') => setActiveTab(tab), []);
+  const changeTab = useCallback((tab: MeetingTab) => {
+    setActiveTab(tab);
+    writeStoredMeetingTab(tab);
+  }, []);
   const documentFind = useDocumentFind({
     containerRef: contentRef,
     segments: segments ?? [],
@@ -114,8 +121,27 @@ export default function PageContent({
       displayName,
     });
     await onRefetchTranscripts?.();
+    setSpeakersVersion((value) => value + 1);
   };
-  const speakerSuggestions = useSpeakerSuggestions(meeting.id, meetingData.transcripts.length, renameSpeaker);
+  const speakerSuggestions = useSpeakerSuggestions(meeting.id, meetingData.transcripts.length, renameSpeaker, speakersVersion);
+
+  // Reuniões salvas até a 1.5.0 perderam quem falou no banco, mas a pasta da
+  // gravação guardou: ao abrir, as vozes voltam de lá (uma vez; depois não faz nada).
+  const refetchTranscriptsRef = useRef(onRefetchTranscripts);
+  refetchTranscriptsRef.current = onRefetchTranscripts;
+  useEffect(() => {
+    let cancelled = false;
+    invoke<number>('restore_meeting_speakers', { meetingId: meeting.id })
+      .then(async (restored) => {
+        if (cancelled || !restored) return;
+        await refetchTranscriptsRef.current?.();
+        if (!cancelled) setSpeakersVersion((value) => value + 1);
+      })
+      .catch((error) => console.warn('Não foi possível recuperar as vozes da reunião', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [meeting.id]);
 
   // Callback to register the modal open function
   const handleRegisterModalOpen = (openFn: () => void) => {
@@ -210,16 +236,15 @@ export default function PageContent({
     .filter(Boolean)
     .join(' · ');
 
+  // Um resumo que termina de ser gerado agora aparece na frente (sem mudar a aba guardada).
+  const summaryBusy = ['processing', 'summarizing', 'regenerating'].includes(summaryGeneration.summaryStatus);
+  const wasSummaryBusyRef = useRef(summaryBusy);
   useEffect(() => {
-    if (
-      (meetingData.aiSummary || summaryGeneration.summaryStatus === 'completed')
-      && !autoSwitchedSummaryMeetingIdsRef.current.has(meeting.id)
-      && !manuallySelectedTabMeetingIdsRef.current.has(meeting.id)
-    ) {
-      autoSwitchedSummaryMeetingIdsRef.current.add(meeting.id);
+    if (wasSummaryBusyRef.current && summaryGeneration.summaryStatus === 'completed') {
       setActiveTab('summary');
     }
-  }, [meeting.id, meetingData.aiSummary, summaryGeneration.summaryStatus]);
+    wasSummaryBusyRef.current = summaryBusy;
+  }, [summaryBusy, summaryGeneration.summaryStatus]);
 
   // Auto-generate only after the model configuration has settled.
   useEffect(() => {
@@ -332,17 +357,14 @@ export default function PageContent({
             />
           </div>
         )}
-        <MeetingDetailsSplitView
+        <MeetingTabs
           activeTab={activeTab}
-          onTabChange={(tab) => {
-            manuallySelectedTabMeetingIdsRef.current.add(meeting.id);
-            setActiveTab(tab);
-          }}
+          onTabChange={changeTab}
+          summaryBusy={summaryBusy}
+          chat={<ConversationView meetingId={meeting.id} refreshKey={speakersVersion + (totalCount ?? meetingData.transcripts.length)} />}
           transcript={
             <TranscriptPanel
               transcripts={meetingData.transcripts}
-              customPrompt={customPrompt}
-              onPromptChange={setCustomPrompt}
               onCopyTranscript={copyOperations.handleCopyTranscript}
               onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
               isRecording={isRecording}
@@ -359,40 +381,65 @@ export default function PageContent({
               onRefetchTranscripts={onRefetchTranscripts}
               onRenameSpeaker={renameSpeaker}
               find={documentFind.transcriptFind}
-              revealTranscriptNonce={documentFind.revealTranscriptNonce}
             />
           }
           summary={
-            <SummaryPanel
-              meeting={meeting}
-              meetingTitle={meetingData.meetingTitle}
-              summaryRef={meetingData.blockNoteSummaryRef}
-              isSaving={meetingData.isSaving}
-              isSummaryDirty={meetingData.isSummaryDirty}
-              onSaveAll={meetingData.saveAllChanges}
-              onCopySummary={copyOperations.handleCopySummary}
-              aiSummary={meetingData.aiSummary}
-              summaryStatus={summaryGeneration.summaryStatus}
-              transcripts={meetingData.transcripts}
-              modelConfig={modelConfig}
-              setModelConfig={setModelConfig}
-              onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={summaryGeneration.handleGenerateSummary}
-              onStopGeneration={summaryGeneration.handleStopGeneration}
-              customPrompt={customPrompt}
-              onSaveSummary={meetingData.handleSaveSummary}
-              onSummaryChange={meetingData.handleSummaryChange}
-              onDirtyChange={meetingData.setIsSummaryDirty}
-              summaryError={summaryGeneration.summaryError}
-              onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
-              getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
-              availableTemplates={templates.availableTemplates}
-              selectedTemplate={templates.selectedTemplate}
-              onTemplateSelect={templates.handleTemplateSelection}
-              autoTemplate={templates.autoTemplate}
-              onAutoTemplateChange={templates.setAutoTemplate}
-              isModelConfigLoading={isModelConfigLoading}
-              onOpenModelSettings={handleRegisterModalOpen}
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1">
+                <SummaryPanel
+                  meeting={meeting}
+                  meetingTitle={meetingData.meetingTitle}
+                  summaryRef={meetingData.blockNoteSummaryRef}
+                  isSaving={meetingData.isSaving}
+                  isSummaryDirty={meetingData.isSummaryDirty}
+                  onSaveAll={meetingData.saveAllChanges}
+                  onCopySummary={copyOperations.handleCopySummary}
+                  aiSummary={meetingData.aiSummary}
+                  summaryStatus={summaryGeneration.summaryStatus}
+                  transcripts={meetingData.transcripts}
+                  modelConfig={modelConfig}
+                  setModelConfig={setModelConfig}
+                  onSaveModelConfig={handleSaveModelConfig}
+                  onGenerateSummary={summaryGeneration.handleGenerateSummary}
+                  onStopGeneration={summaryGeneration.handleStopGeneration}
+                  customPrompt={customPrompt}
+                  onSaveSummary={meetingData.handleSaveSummary}
+                  onSummaryChange={meetingData.handleSummaryChange}
+                  onDirtyChange={meetingData.setIsSummaryDirty}
+                  summaryError={summaryGeneration.summaryError}
+                  onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
+                  getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
+                  availableTemplates={templates.availableTemplates}
+                  selectedTemplate={templates.selectedTemplate}
+                  onTemplateSelect={templates.handleTemplateSelection}
+                  autoTemplate={templates.autoTemplate}
+                  onAutoTemplateChange={templates.setAutoTemplate}
+                  isModelConfigLoading={isModelConfigLoading}
+                  onOpenModelSettings={handleRegisterModalOpen}
+                />
+              </div>
+              {meetingData.transcripts.length > 0 && (
+                <div className="shrink-0 border-t border-border p-2">
+                  <div className="mx-auto w-full max-w-[820px]">
+                    <textarea
+                      aria-label="Contexto para o resumo"
+                      placeholder="Contexto para o resumo: quem participou, objetivo da reunião, pontos importantes…"
+                      className="min-h-[60px] w-full resize-y rounded-md border border-border bg-card px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
+                      value={customPrompt}
+                      onChange={(event) => setCustomPrompt(event.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          }
+          people={
+            <PeopleAndTasks
+              meetingId={meeting.id}
+              onSpeakersChanged={() => {
+                setSpeakersVersion((value) => value + 1);
+                void onRefetchTranscripts?.();
+              }}
             />
           }
         />

@@ -25,6 +25,8 @@ export function useSpeakerSuggestions(
   meetingId: string | undefined,
   transcriptCount: number,
   rename: (speakerKey: string, displayName: string) => Promise<void>,
+  /** Muda quando as vozes da reunião foram recuperadas: procura de novo. */
+  refreshKey = 0,
 ) {
   const [suggestions, setSuggestions] = useState<SpeakerNameSuggestion[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -49,7 +51,7 @@ export function useSpeakerSuggestions(
     return () => {
       cancelled = true;
     };
-  }, [meetingId, transcriptCount > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [meetingId, transcriptCount > 0, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dismiss = useCallback((item: SpeakerNameSuggestion) => {
     setDismissed((previous) => new Set(previous).add(`${item.speaker_key}:${item.name}`));

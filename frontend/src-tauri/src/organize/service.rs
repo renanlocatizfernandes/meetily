@@ -440,6 +440,12 @@ pub async fn organize<R: Runtime>(
         }
     }
 
+    // The subject never repeats the client: the model is told so, but small
+    // models still write "Desafio de dados para Nortec" with client "Nortec".
+    if let Some(client) = classification.client.clone() {
+        classification.subject = super::title::subject_without_client(&classification.subject, &client);
+    }
+
     // The model can take a while: read the row again so a rename or a manual
     // classification made meanwhile is respected.
     let current = load_meeting(pool, meeting_id).await?;
@@ -719,6 +725,24 @@ mod tests {
         assert_eq!(class.client.as_deref(), Some("Boreal"));
         assert_eq!(class.category.as_deref(), Some("Cliente"));
         assert!(write.mark_organized);
+    }
+
+    #[test]
+    fn a_subject_that_repeats_the_client_is_not_repeated_in_the_title() {
+        // Synthetic answer of a small model for a sales call with the client.
+        let mut class = classification();
+        class.client = Some("Nortec".into());
+        class.project = Some("Piloto planilhas para portal web".into());
+        class.subject = "Desafio de dados para Nortec".into();
+        let write = plan_auto_write(&meeting(), &class, &OrganizationSettings::default(), false, when(), true);
+        assert_eq!(write.title.as_deref(), Some("Nortec · Desafio de dados · 18/11/2026"));
+        // A manual edit that brings the client back renders the same way.
+        let mut current = meeting();
+        current.title_source = SOURCE_AUTO.into();
+        current.subject = Some("Piloto de migração planilhas para portal web da Nortec".into());
+        let edit = ManualEdit { client: Some("Nortec".into()), ..Default::default() };
+        let manual = plan_manual_write(&current, &edit, &OrganizationSettings::default(), when());
+        assert_eq!(manual.title.as_deref(), Some("Nortec · Piloto de migração planilhas para portal web · 18/11/2026"));
     }
 
     #[test]

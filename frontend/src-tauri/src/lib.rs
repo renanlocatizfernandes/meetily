@@ -969,6 +969,7 @@ pub fn run() {
             assist_plus::privacy::get_privacy_onboarding,
             assist_plus::privacy::complete_privacy_onboarding,
             speakers::rename_speaker,
+            speakers::restore::restore_meeting_speakers,
             speakers::neural::get_voice_model_status,
             speakers::neural::download_voice_model,
             speakers::neural::cancel_voice_model_download,
