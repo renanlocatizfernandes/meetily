@@ -9,6 +9,7 @@ import { recordingService } from '@/services/recordingService';
 import { indexedDBService } from '@/services/indexedDBService';
 import { invoke } from '@tauri-apps/api/core';
 import { speakerDisplay } from '@/lib/speakerLabel';
+import { transcriptFromUpdate } from '@/lib/transcriptUpdate';
 
 // PERFORMANCE: the transcript listeners log on every event; in the packaged
 // app those logs only cost time and keep payloads alive in the console.
@@ -311,19 +312,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           }
 
           // Create transcript for buffer with NEW timestamp fields
-          const newTranscript: Transcript = {
-            id: `${Date.now()}-${transcriptCounter++}`,
-            text: update.text,
-            timestamp: update.timestamp,
-            sequence_id: update.sequence_id,
-            chunk_start_time: update.chunk_start_time,
-            is_partial: update.is_partial,
-            confidence: update.confidence,
-            // NEW: Recording-relative timestamps for playback sync
-            audio_start_time: update.audio_start_time,
-            audio_end_time: update.audio_end_time,
-            duration: update.duration,
-          };
+          // Leva quem falou (speaker_label/speaker_key) até o banco.
+          const newTranscript: Transcript = transcriptFromUpdate(update, `${Date.now()}-${transcriptCounter++}`);
 
           // Add to buffer
           transcriptBuffer.set(update.sequence_id, newTranscript);
@@ -424,18 +414,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
     });
 
     const newTranscript: Transcript = {
-      id: update.sequence_id ? update.sequence_id.toString() : Date.now().toString(),
-      text: update.text,
-      timestamp: update.timestamp,
+      ...transcriptFromUpdate(update, update.sequence_id ? update.sequence_id.toString() : Date.now().toString()),
       sequence_id: update.sequence_id || 0,
-      chunk_start_time: update.chunk_start_time,
-      is_partial: update.is_partial,
-      confidence: update.confidence,
-      audio_start_time: update.audio_start_time,
-      audio_end_time: update.audio_end_time,
-      duration: update.duration,
-      speaker: update.speaker_label || (update.source === 'mic' || update.source === 'system' ? update.source : undefined),
-      speaker_key: update.speaker_key,
     };
 
     setTranscripts(prev => {

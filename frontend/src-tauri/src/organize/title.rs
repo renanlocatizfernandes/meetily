@@ -2,7 +2,7 @@
 
 use chrono::NaiveDateTime;
 
-use super::text::{clamp_chars, squash};
+use super::text::{capitalize_first, clamp_chars, fold, squash};
 
 pub const DEFAULT_TEMPLATE: &str = "{cliente} · {assunto} · {data}";
 const FALLBACK_TEMPLATE: &str = "{assunto} · {data}";
@@ -54,6 +54,81 @@ fn tokenize(template: &str) -> Vec<(String, Option<&'static str>)> {
     literal.push_str(rest);
     pairs.push((literal, None));
     pairs
+}
+
+/// Words that tie the client to the rest of the subject ("para a Nortec",
+/// "com o Boreal", "Nortec: ..."). They go away together with the client.
+const CLIENT_LINKS: &[&str] = &[
+    "para", "pra", "com", "da", "do", "das", "dos", "de", "na", "no", "nas", "nos", "a", "o", "as", "os", "à", "ao",
+    "pela", "pelo", "junto", "e", "-", "–", "—", ":", "|", "/", "·",
+];
+
+fn is_link(word: &str) -> bool {
+    let folded = fold(word);
+    CLIENT_LINKS.contains(&folded.as_str()) || CLIENT_LINKS.contains(&word)
+}
+
+/// Letters and digits only, folded: "Nortec:" and "nortec" are the same word.
+fn bare(word: &str) -> String {
+    fold(word).chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The subject without the client's name, for titles that already start with
+/// the client: "Desafio de dados para Nortec" with client "Nortec" becomes
+/// "Desafio de dados". When too little would be left (the subject was only the
+/// client, say), the subject stays as it was.
+pub fn subject_without_client(subject: &str, client: &str) -> String {
+    let subject = squash(subject);
+    let needle: Vec<String> = client.split_whitespace().map(bare).filter(|word| !word.is_empty()).collect();
+    if needle.is_empty() {
+        return subject;
+    }
+    let words: Vec<&str> = subject.split(' ').collect();
+    let mut keep = vec![true; words.len()];
+    let mut found = false;
+    let mut index = 0;
+    while index + needle.len() <= words.len() {
+        let matches = needle
+            .iter()
+            .enumerate()
+            .all(|(offset, wanted)| keep[index + offset] && bare(words[index + offset]) == *wanted);
+        if !matches {
+            index += 1;
+            continue;
+        }
+        found = true;
+        for slot in &mut keep[index..index + needle.len()] {
+            *slot = false;
+        }
+        // "para a Nortec": the links right before the name.
+        let mut before = index;
+        while before > 0 && keep[before - 1] && is_link(words[before - 1]) {
+            before -= 1;
+            keep[before] = false;
+        }
+        // "Nortec: migração" or "Nortec - piloto": a separator right after it.
+        let after = index + needle.len();
+        if after < words.len() && words[after].chars().all(|c| !c.is_alphanumeric()) {
+            keep[after] = false;
+        }
+        index = after;
+    }
+    if !found {
+        return subject;
+    }
+    let mut kept: Vec<&str> = words.iter().zip(&keep).filter(|(_, keep)| **keep).map(|(word, _)| *word).collect();
+    while kept.last().is_some_and(|word| is_link(word)) {
+        kept.pop();
+    }
+    while kept.first().is_some_and(|word| is_link(word)) {
+        kept.remove(0);
+    }
+    let text = kept.join(" ");
+    let text = text.trim_matches(|c: char| !c.is_alphanumeric() && c != ')' && c != '"');
+    if text.split_whitespace().count() < 2 {
+        return subject;
+    }
+    capitalize_first(text)
 }
 
 fn value_for(name: &str, parts: &TitleParts<'_>) -> String {
@@ -114,6 +189,16 @@ fn render_once(template: &str, parts: &TitleParts<'_>) -> String {
 /// separator next to them, so there is never a dangling " · ".
 pub fn render_title(template: &str, parts: &TitleParts<'_>) -> String {
     let template = if template.trim().is_empty() { DEFAULT_TEMPLATE } else { template };
+    // With the client in the title, the subject does not repeat it
+    // ("Nortec · Desafio de dados para Nortec").
+    let client = parts.client.map(squash).unwrap_or_default();
+    let shows_client = !client.is_empty() && tokenize(template).iter().any(|(_, name)| *name == Some("cliente"));
+    let subject = if shows_client {
+        subject_without_client(parts.subject, &client)
+    } else {
+        parts.subject.to_string()
+    };
+    let parts = &TitleParts { subject: &subject, ..*parts };
     let mut title = render_once(template, parts);
     if title.is_empty() {
         title = render_once(FALLBACK_TEMPLATE, parts);
@@ -205,5 +290,33 @@ mod tests {
         let subject = "palavra ".repeat(60);
         let title = render_title(DEFAULT_TEMPLATE, &parts(None, None, &subject, None));
         assert!(title.chars().count() <= 140);
+    }
+
+    #[test]
+    fn the_subject_does_not_repeat_the_client() {
+        assert_eq!(subject_without_client("Desafio de dados para Nortec", "Nortec"), "Desafio de dados");
+        assert_eq!(subject_without_client("Nortec: migração de planilhas para portal web", "Nortec"), "Migração de planilhas para portal web");
+        assert_eq!(subject_without_client("Piloto com a Boreal Sul de custos OCI", "Boreal Sul"), "Piloto de custos OCI");
+        assert_eq!(subject_without_client("Proposta da nortec - Lakehouse", "NORTEC"), "Proposta Lakehouse");
+        // Nothing to remove, or too little left: unchanged.
+        assert_eq!(subject_without_client("Migração de planilhas para portal web", "Nortec"), "Migração de planilhas para portal web");
+        assert_eq!(subject_without_client("Nortec", "Nortec"), "Nortec");
+        assert_eq!(subject_without_client("Reunião Nortec", "Nortec"), "Reunião Nortec");
+        // Part of another word is not the client.
+        assert_eq!(subject_without_client("Nortecnologia e automação", "Nortec"), "Nortecnologia e automação");
+    }
+
+    #[test]
+    fn titles_with_the_client_drop_it_from_the_subject() {
+        let title = render_title(
+            DEFAULT_TEMPLATE,
+            &parts(Some("Nortec"), Some("Migração de dados"), "Desafio de dados para Nortec", Some("Suporte")),
+        );
+        assert_eq!(title, "Nortec · Desafio de dados · 18/11/2026");
+        // A template without the client keeps the subject whole.
+        assert_eq!(
+            render_title("{assunto} · {data}", &parts(Some("Nortec"), None, "Desafio de dados para Nortec", None)),
+            "Desafio de dados para Nortec · 18/11/2026"
+        );
     }
 }

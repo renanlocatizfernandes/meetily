@@ -530,6 +530,103 @@ html [data-sonner-toaster][data-sonner-theme] {
   }
 }
 
+/* ---------- Cores das pessoas na Conversa (REQUISITOS_DESKTOP.md §9 e §10) ----------
+   20 cores, uma por pessoa (src/lib/speakerColors.ts). Calculadas para o nome
+   ter pelo menos 4,5:1 sobre o balão (e sobre o balão "Você") no claro e no
+   escuro, e 7:1 com Aumentar contraste; tests/lib/speaker-colors.test.ts confere.
+   O nome continua escrito: a cor nunca é o único jeito de saber quem falou.
+   Com os temas de contraste do Windows (forced-colors) o sistema troca a cor. */
+:root {
+  --speaker-1: 0 72% 43.7%;
+  --speaker-2: 126 72% 26.0%;
+  --speaker-3: 252 72% 57.4%;
+  --speaker-4: 18 72% 37.6%;
+  --speaker-5: 144 72% 25.7%;
+  --speaker-6: 270 72% 52.4%;
+  --speaker-7: 36 72% 30.5%;
+  --speaker-8: 162 72% 25.4%;
+  --speaker-9: 288 72% 43.7%;
+  --speaker-10: 54 72% 24.7%;
+  --speaker-11: 180 72% 24.9%;
+  --speaker-12: 306 72% 39.5%;
+  --speaker-13: 72 72% 24.0%;
+  --speaker-14: 198 72% 32.0%;
+  --speaker-15: 324 72% 41.5%;
+  --speaker-16: 90 72% 25.0%;
+  --speaker-17: 216 72% 43.5%;
+  --speaker-18: 342 72% 42.9%;
+  --speaker-19: 108 72% 25.7%;
+  --speaker-20: 234 72% 56.5%;
+}
+.dark {
+  --speaker-1: 0 70% 68.7%;
+  --speaker-2: 126 70% 40.6%;
+  --speaker-3: 252 70% 73.2%;
+  --speaker-4: 18 70% 60.5%;
+  --speaker-5: 144 70% 40.3%;
+  --speaker-6: 270 70% 71.1%;
+  --speaker-7: 36 70% 47.6%;
+  --speaker-8: 162 70% 39.8%;
+  --speaker-9: 288 70% 67.9%;
+  --speaker-10: 54 70% 38.8%;
+  --speaker-11: 180 70% 39.0%;
+  --speaker-12: 306 70% 65.3%;
+  --speaker-13: 72 70% 37.6%;
+  --speaker-14: 198 70% 49.9%;
+  --speaker-15: 324 70% 66.8%;
+  --speaker-16: 90 70% 39.2%;
+  --speaker-17: 216 70% 65.1%;
+  --speaker-18: 342 70% 67.9%;
+  --speaker-19: 108 70% 40.3%;
+  --speaker-20: 234 70% 72.5%;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --speaker-1: 0 80% 31.7%;
+    --speaker-2: 126 80% 18.3%;
+    --speaker-3: 252 80% 46.5%;
+    --speaker-4: 18 80% 27.3%;
+    --speaker-5: 144 80% 18.2%;
+    --speaker-6: 270 80% 39.2%;
+    --speaker-7: 36 80% 21.8%;
+    --speaker-8: 162 80% 17.9%;
+    --speaker-9: 288 80% 31.9%;
+    --speaker-10: 54 80% 17.4%;
+    --speaker-11: 180 80% 17.6%;
+    --speaker-12: 306 80% 28.5%;
+    --speaker-13: 72 80% 16.9%;
+    --speaker-14: 198 80% 23.0%;
+    --speaker-15: 324 80% 30.1%;
+    --speaker-16: 90 80% 17.7%;
+    --speaker-17: 216 80% 32.2%;
+    --speaker-18: 342 80% 31.2%;
+    --speaker-19: 108 80% 18.2%;
+    --speaker-20: 234 80% 45.7%;
+  }
+  .dark {
+    --speaker-1: 0 75% 80.5%;
+    --speaker-2: 126 75% 48.5%;
+    --speaker-3: 252 75% 82.9%;
+    --speaker-4: 18 75% 74.9%;
+    --speaker-5: 144 75% 48.2%;
+    --speaker-6: 270 75% 81.7%;
+    --speaker-7: 36 75% 64.4%;
+    --speaker-8: 162 75% 47.5%;
+    --speaker-9: 288 75% 80.0%;
+    --speaker-10: 54 75% 46.4%;
+    --speaker-11: 180 75% 46.6%;
+    --speaker-12: 306 75% 78.7%;
+    --speaker-13: 72 75% 45.0%;
+    --speaker-14: 198 75% 68.0%;
+    --speaker-15: 324 75% 79.5%;
+    --speaker-16: 90 75% 46.9%;
+    --speaker-17: 216 75% 77.6%;
+    --speaker-18: 342 75% 80.0%;
+    --speaker-19: 108 75% 48.2%;
+    --speaker-20: 234 75% 82.5%;
+  }
+}
+
 /* ---------- Alto contraste (REQUISITOS_DESKTOP.md §9 e §10) ----------
    Com os temas de contraste do Windows (forced-colors), o sistema troca as cores
    e remove fundos. Bordas e contornos mantêm visíveis os limites dos controles,

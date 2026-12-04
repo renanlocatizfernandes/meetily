@@ -4,6 +4,15 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 3/dez/2026: página da reunião
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Layout (§9) | O resumo deixou de ser um painel fixo ao lado: virou a aba "Resumo", na mesma barra de Conversa, Transcrição e Pessoas e tarefas, e cada aba usa a largura inteira (texto em coluna de até 900 px). A barra é de abas Radix: setas, Home/End e foco visível. A aba escolhida é lembrada; sem escolha, a reunião abre no resumo. Um resumo que termina de gerar vem para a frente, e a aba mostra um indicador enquanto gera. O campo "Contexto para o resumo" foi para a aba Resumo. | `MeetingDetails/MeetingTabs.tsx`, `meeting-details/page-content.tsx` |
+| Busca na reunião (§7) | Transcrição e Resumo ficam montados mesmo fora da frente, então ⌘F / Ctrl+F continua procurando nos dois e, ao ir a uma ocorrência, abre a aba certa. Nenhum comando nem atalho mudou. | `MeetingTabs.tsx`, `useDocumentFind.ts` |
+| Cor por pessoa (§10) | Na Conversa, cada pessoa tem o nome numa cor própria (20 tokens `--speaker-N`, estável por hash do nome, sem repetir cor dentro da reunião até 20 pessoas). Contraste calculado contra o balão e o balão "Você": pelo menos 4,8:1 no claro e no escuro e 7,2:1 com Aumentar contraste; um teste confere. A cor nunca é o único sinal: o nome está escrito, e voz não identificada aparece como "Participante ?" em itálico. Nos temas de contraste do Windows o sistema troca as cores. | `globals.css`, `src/lib/speakerColors.ts`, `tests/lib/speaker-colors.test.ts` |
+| Quem falou (§12) | A Conversa diz o que não dá para saber com segurança: reunião salva sem vozes, microfone que não gravou fala, pessoas separadas só pelo timbre. | `ConversationView.tsx` |
+
 ## Rodada de 3/dez/2026 (versão 1.5.0)
 
 | Área | Mudança | Onde |
@@ -114,7 +123,7 @@ Ctrl+Shift+B foi escolhido no Windows porque Ctrl+B é negrito no editor e Ctrl+
 - **Barra lateral e barra superior próprias, sem Liquid Glass nem Mica.** A interface é web (Tauri); componentes nativos de toolbar e sidebar não estão disponíveis. A janela e a title bar continuam sendo as do sistema.
 - **Título da janela no Mac sem limite de 15 caracteres.** Nomes de reunião longos são cortados pelo próprio macOS.
 - **Buscar (⌘F / Ctrl+F) busca no documento só na página da reunião.** Lá abre uma barra que procura na transcrição e no resumo (sem diferenciar maiúsculas nem acentos), com contagem "3 de 12", anterior/próximo, Esc para fechar e destaque das ocorrências. Nas outras telas não há documento: ⌘F abre a busca nas reuniões, que também fica em ⇧⌘F / Ctrl+Shift+F.
-- **Limites da busca no documento.** A transcrição é procurada nos dados (a lista é virtualizada) e, ao abrir a busca, o resto da transcrição é carregado. Ordem: transcrição, depois resumo; numa janela estreita, ir a uma ocorrência troca a aba, e com "Conversa" ou "Pessoas" na frente volta para "Transcrição". Não procura nos nomes de quem fala nem nas visões "Conversa" e "Pessoas". O destaque do resumo usa a CSS Custom Highlight API; sem ela (WebView antigo) a busca conta e rola, mas não pinta. "Buscar Próximo" e "Buscar Anterior" só ficam habilitados no menu na página da reunião.
+- **Limites da busca no documento.** A transcrição é procurada nos dados (a lista é virtualizada) e, ao abrir a busca, o resto da transcrição é carregado. Ordem: transcrição, depois resumo; ir a uma ocorrência abre a aba "Transcrição" ou "Resumo", saindo de "Conversa" ou "Pessoas e tarefas" se for preciso. Não procura nos nomes de quem fala nem nas visões "Conversa" e "Pessoas". O destaque do resumo usa a CSS Custom Highlight API; sem ela (WebView antigo) a busca conta e rola, mas não pinta. "Buscar Próximo" e "Buscar Anterior" só ficam habilitados no menu na página da reunião.
 
 ## Pendências, por prioridade
 

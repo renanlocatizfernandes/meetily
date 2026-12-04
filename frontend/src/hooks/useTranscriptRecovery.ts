@@ -11,6 +11,7 @@ import { indexedDBService, MeetingMetadata, StoredTranscript } from '@/services/
 import { storageService } from '@/services/storageService';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
 import { toast } from 'sonner';
+import { transcriptFromStored } from '@/lib/transcriptUpdate';
 
 interface AudioRecoveryStatus {
   status: string; // "success" | "partial" | "failed" | "none"
@@ -162,18 +163,9 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       }
 
       // 5. Convert StoredTranscripts to the format expected by storageService
-      const formattedTranscripts = transcripts.map((t, index) => ({
-        id: t.id?.toString() || `${Date.now()}-${index}`,
-        text: t.text,
-        timestamp: t.timestamp,
-        sequence_id: t.sequenceId || index,
-        chunk_start_time: (t as any).chunk_start_time,
-        is_partial: (t as any).is_partial || false,
-        confidence: t.confidence,
-        audio_start_time: (t as any).audio_start_time,
-        audio_end_time: (t as any).audio_end_time,
-        duration: (t as any).duration,
-      }));
+      // Inclui quem falou: o IndexedDB guarda o evento inteiro, com speaker_key.
+      const formattedTranscripts = transcripts.map((t, index) =>
+        transcriptFromStored(t, index, `${Date.now()}-${index}`));
 
       // 6. Save to backend database using existing save utilities
       const saveResponse = await storageService.saveMeeting(

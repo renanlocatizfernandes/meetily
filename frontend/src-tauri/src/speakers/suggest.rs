@@ -89,8 +89,14 @@ const NOT_NAMES: &[&str] = &[
     "exato", "isso", "entendi", "bacana", "tranquilo", "massa", "uai", "poxa",
 ];
 
+/// An all-caps word of two or more letters is an acronym ("CPU", "API",
+/// "OCI"), not a name.
+fn is_acronym(word: &str) -> bool {
+    word.chars().filter(|c| c.is_alphabetic()).count() >= 2 && !word.chars().any(|c| c.is_lowercase())
+}
+
 fn plausible_name(word: &str) -> bool {
-    !NOT_NAMES.contains(&word.to_lowercase().as_str())
+    !is_acronym(word) && !NOT_NAMES.contains(&word.to_lowercase().as_str())
 }
 
 fn names_in<'a>(re: &'a Regex, text: &'a str) -> impl Iterator<Item = String> + 'a {
@@ -110,9 +116,14 @@ fn next_other(turns: &[Turn], index: usize) -> Option<&Turn> {
 }
 
 /// Suggests names for speakers whose label is still the default "Pessoa N".
-/// `already_named` holds the keys the user has already renamed.
+/// `already_named` holds the keys the user has already renamed. Microphone
+/// voices are the person at this computer ("Você"), so they get none.
 pub fn suggest(turns: &[Turn], already_named: &dyn Fn(&str) -> bool) -> Vec<SpeakerNameSuggestion> {
-    let eligible = |turn: &Turn| turn.label.starts_with("Pessoa") && !already_named(&turn.speaker_key);
+    let eligible = |turn: &Turn| {
+        turn.label.starts_with("Pessoa")
+            && !crate::database::repositories::transcript::is_mic_key(&turn.speaker_key)
+            && !already_named(&turn.speaker_key)
+    };
 
     // (speaker_key, name) -> (confidence so far, strongest evidence, strongest weight)
     let mut votes: HashMap<(String, String), (f32, Evidence, f32)> = HashMap::new();
@@ -229,7 +240,14 @@ pub async fn api_suggest_speaker_names(
         })
         .collect();
     // Matching is pure CPU over the whole transcript: keep it off the async workers.
-    tokio::task::spawn_blocking(move || suggest(&turns, &|key| aliases.contains_key(key)))
+    // Saving a meeting stores the default "Pessoa N" as the voice's name too:
+    // only a name somebody chose counts as already named.
+    let named = move |key: &str| {
+        aliases
+            .get(key)
+            .is_some_and(|name| !crate::database::repositories::transcript::is_default_speaker_label(name))
+    };
+    tokio::task::spawn_blocking(move || suggest(&turns, &named))
         .await
         .map_err(|_| "Não foi possível analisar a transcrição.".to_string())
 }
@@ -243,6 +261,16 @@ mod tests {
     }
     fn none_named(_: &str) -> bool {
         false
+    }
+
+    #[test]
+    fn microphone_voices_get_no_suggestion() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Boa tarde, Tavares. Tudo bem?"),
+            turn("mic:3", "Pessoa 3", "Tudo ótimo, e com vocês?"),
+            turn("mic:3", "Pessoa 3", "Meu nome é Tavares, sou da equipe de dados."),
+        ];
+        assert!(suggest(&turns, &none_named).iter().all(|item| !item.speaker_key.starts_with("mic")));
     }
 
     #[test]
@@ -317,6 +345,17 @@ mod tests {
         ];
         let out = suggest(&turns, &|key| key == "b");
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn acronyms_are_not_names() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Boa tarde, CPU. Obrigado, API."),
+            turn("system:2", "Pessoa 2", "OCI, você pode ver isso?"),
+        ];
+        assert!(suggest(&turns, &none_named).is_empty());
+        assert!(plausible_name("Bia"));
+        assert!(!plausible_name("CPU"));
     }
 
     #[test]

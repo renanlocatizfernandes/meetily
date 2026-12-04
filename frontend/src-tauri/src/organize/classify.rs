@@ -11,7 +11,10 @@ pub const DEFAULT_CATEGORY: &str = "Outros";
 pub const FALLBACK_SUBJECT: &str = "Conversa";
 pub const MIN_TRANSCRIPT_WORDS: usize = 40;
 
-const HEAD_CHARS: usize = 6000;
+const HEAD_CHARS: usize = 4000;
+/// Two windows from the middle: the first minutes of a call are greetings
+/// and small talk, and the subject shows up later.
+const MIDDLE_CHARS: usize = 1000;
 const TAIL_CHARS: usize = 1500;
 const SUMMARY_CHARS: usize = 2500;
 const CONTEXT_CHARS: usize = 600;
@@ -50,15 +53,25 @@ pub const SYSTEM_PROMPT: &str = "Você organiza conversas gravadas de um consult
 
 pub const RETRY_SUFFIX: &str = "\n\nA resposta anterior não era um objeto JSON válido nesse formato. Responda apenas com o objeto JSON, com o campo \"assunto\" preenchido.";
 
-/// First ~6000 characters plus the last ~1500 of the transcript.
+/// The first ~4000 characters, two ~1000-character windows from the middle
+/// (at one and two thirds) and the last ~1500 of the transcript.
 pub fn build_excerpt(transcript: &str) -> String {
-    let total = transcript.chars().count();
-    if total <= HEAD_CHARS + TAIL_CHARS {
+    let chars: Vec<char> = transcript.chars().collect();
+    let total = chars.len();
+    if total <= HEAD_CHARS + 2 * MIDDLE_CHARS + TAIL_CHARS {
         return transcript.trim().to_string();
     }
-    let head: String = transcript.chars().take(HEAD_CHARS).collect();
-    let tail: String = transcript.chars().skip(total - TAIL_CHARS).collect();
-    format!("{}\n[...]\n{}", head.trim_end(), tail.trim_start())
+    let piece = |from: usize, len: usize| chars[from..(from + len).min(total)].iter().collect::<String>();
+    let middle_start = HEAD_CHARS;
+    let middle_len = total - HEAD_CHARS - TAIL_CHARS;
+    let mut parts = vec![piece(0, HEAD_CHARS).trim_end().to_string()];
+    for third in [1, 2] {
+        let center = middle_start + middle_len * third / 3;
+        let from = center.saturating_sub(MIDDLE_CHARS / 2).max(middle_start);
+        parts.push(piece(from, MIDDLE_CHARS).trim().to_string());
+    }
+    parts.push(piece(total - TAIL_CHARS, TAIL_CHARS).trim_start().to_string());
+    parts.join("\n[...]\n")
 }
 
 pub struct PromptInput<'a> {
@@ -98,8 +111,9 @@ pub fn build_user_prompt(input: &PromptInput<'_>) -> String {
 {\"cliente\": string|null, \"projeto\": string|null, \"assunto\": string, \"categoria\": string, \"tags\": string[]}\n\n\
 Regras:\n\
 - \"cliente\": a empresa ou pessoa com quem a conversa acontece. Se bater com um nome da lista de clientes conhecidos, use exatamente a grafia da lista. Use null se a conversa for interna ou se não estiver claro. Nunca invente um nome que não aparece no texto.\n\
-- \"projeto\": nome do projeto ou da frente de trabalho citada, ou null.\n\
-- \"assunto\": de 3 a 8 palavras, objetivo, dizendo do que a conversa tratou. Não comece com \"Reunião sobre\", \"Conversa sobre\" nem parecido. Sem data e sem o nome do cliente.\n\
+- \"projeto\": nome do projeto ou da frente de trabalho como foi dito na conversa (por exemplo \"Piloto planilhas para portal web\"), ou null. Não invente um nome genérico.\n\
+- \"assunto\": de 3 a 8 palavras, objetivo e concreto, dizendo do que a conversa tratou: o produto, a tecnologia, a proposta ou a decisão (por exemplo \"Piloto de migração das planilhas de estoque para portal web\"). Evite palavras vagas como \"desafio\", \"alinhamento\", \"assuntos gerais\" ou \"bate-papo\". Não comece com \"Reunião sobre\", \"Conversa sobre\" nem parecido. Sem data e sem o nome do cliente: o cliente já vai no campo \"cliente\".\n\
+- Se houver resumo salvo, ele é a melhor fonte para o assunto. Na transcrição, ignore os cumprimentos e a conversa de abertura.\n\
 - \"categoria\": exatamente uma das categorias permitidas.\n\
 - \"tags\": no máximo 4 palavras-chave curtas, em minúsculas.\n\
 - Escreva em português do Brasil.\n",
@@ -666,15 +680,74 @@ mod tests {
     }
 
     #[test]
-    fn excerpt_keeps_head_and_tail() {
+    fn excerpt_keeps_head_middle_and_tail() {
         let short = "fala curta";
         assert_eq!(build_excerpt(short), short);
-        let long = format!("{}{}{}", "a".repeat(6000), "b".repeat(5000), "ç".repeat(1500));
+        // Greetings, then the real subject in the middle, then the goodbye.
+        let long = format!(
+            "{}{}{}{}{}",
+            "a".repeat(5000),
+            "b".repeat(3000),
+            "m".repeat(3000),
+            "d".repeat(3000),
+            "ç".repeat(1500)
+        );
         let excerpt = build_excerpt(&long);
         assert!(excerpt.starts_with("aaaa"));
         assert!(excerpt.ends_with("çççç"));
-        assert!(excerpt.contains("\n[...]\n"));
-        assert!(!excerpt.contains('b'));
+        assert_eq!(excerpt.matches("\n[...]\n").count(), 3);
+        assert!(excerpt.contains("mmmm"), "a window from the middle");
+        assert!(excerpt.chars().count() <= 4000 + 2 * 1000 + 1500 + 3 * 7);
+    }
+
+    /// A synthetic sales call: greetings first, the subject only later.
+    fn synthetic_call() -> String {
+        let greetings = "Boa tarde, pessoal. Tudo bem? Estão me ouvindo? Vamos esperar mais um minuto. ".repeat(60);
+        let subject = "A proposta para a Nortec é um piloto de migração das planilhas de estoque para um portal web. \
+             Depois vemos os relatórios, o backup e o acesso dos fornecedores. "
+            .repeat(30);
+        let goodbye = "Obrigado a todos, até a próxima semana. ".repeat(40);
+        format!("{greetings}{subject}{goodbye}")
+    }
+
+    #[test]
+    fn the_prompt_sees_the_subject_from_the_middle_of_a_long_call() {
+        let call = synthetic_call();
+        let categories = categories();
+        let known = vec!["Nortec".to_string(), "Boreal".to_string()];
+        let prompt = build_user_prompt(&PromptInput {
+            transcript: &call,
+            summary: None,
+            context: None,
+            date_label: "03/12/2026 15:00",
+            known_clients: &known,
+            categories: &categories,
+        });
+        assert!(prompt.contains("planilhas de estoque para um portal web"));
+        assert!(prompt.contains("Sem data e sem o nome do cliente"));
+        assert!(prompt.contains("ignore os cumprimentos"));
+    }
+
+    #[test]
+    fn a_small_model_answer_with_the_client_in_the_subject() {
+        let call = synthetic_call();
+        let evidence = fold(&call);
+        let known = vec!["Nortec".to_string()];
+        let categories = categories();
+        let rules = Rules { known_clients: &known, categories: &categories, evidence: &evidence };
+        let parsed = parse_classification(
+            r#"{"cliente": "nortec", "projeto": "Migração de dados", "assunto": "Desafio de dados para Nortec", "categoria": "Cliente", "tags": ["portal"]}"#,
+            &rules,
+        )
+        .unwrap();
+        assert_eq!(parsed.client.as_deref(), Some("Nortec"));
+        assert_eq!(
+            crate::organize::title::subject_without_client(&parsed.subject, parsed.client.as_deref().unwrap()),
+            "Desafio de dados"
+        );
+        // Without the model, the known client is still found in the text.
+        let fallback = heuristic_classification(&call, None, &rules);
+        assert_eq!(fallback.client.as_deref(), Some("Nortec"));
     }
 
     #[test]

@@ -122,15 +122,27 @@ impl TranscriptsRepository {
         Ok(aliases)
     }
 
+    /// The name shown for a segment: the name given to its voice, else the
+    /// label saved with it.
+    ///
+    /// A microphone voice keeps "Você" until someone names it. The voice
+    /// clusters split one microphone into several "Pessoa N" (the timbre
+    /// changes with distance, volume and headset), and the person at this
+    /// computer would otherwise show up as "Pessoa 3".
     pub fn display_speaker(
         aliases: &HashMap<String, String>,
         speaker: Option<String>,
         speaker_key: Option<String>,
     ) -> Option<String> {
-        speaker_key
+        let label = speaker_key
             .as_ref()
             .and_then(|key| aliases.get(key).cloned())
-            .or(speaker)
+            .or(speaker);
+        let from_mic = speaker_key.as_deref().is_some_and(is_mic_key);
+        if from_mic && label.as_deref().map_or(true, is_default_speaker_label) {
+            return Some("Você".to_string());
+        }
+        label
     }
 
     /// Searches for a query string within the transcripts.
@@ -210,9 +222,58 @@ impl TranscriptsRepository {
     }
 }
 
+/// `mic`, `mic:0`, `mic:12`: a voice heard on the microphone.
+pub fn is_mic_key(key: &str) -> bool {
+    let key = key.trim();
+    key.eq_ignore_ascii_case("mic") || key.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("mic:"))
+}
+
+/// A label nobody chose: empty, the channel name, "Você" or "Pessoa N".
+pub fn is_default_speaker_label(label: &str) -> bool {
+    let label = label.trim();
+    if label.is_empty() || label.eq_ignore_ascii_case("mic") || label == "Você" || label == "Pessoa" {
+        return true;
+    }
+    label
+        .strip_prefix("Pessoa ")
+        .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::TranscriptsRepository;
+    use super::{is_default_speaker_label, is_mic_key, TranscriptsRepository};
+    use std::collections::HashMap;
+
+
+    fn aliases(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(key, name)| (key.to_string(), name.to_string())).collect()
+    }
+
+    #[test]
+    fn microphone_voices_without_a_chosen_name_are_voce() {
+        let saved = aliases(&[("mic:3", "Pessoa 3"), ("mic:5", "Bia"), ("system:8", "Pessoa 8")]);
+        let show = |speaker: Option<&str>, key: Option<&str>| {
+            TranscriptsRepository::display_speaker(&saved, speaker.map(str::to_string), key.map(str::to_string))
+        };
+        assert_eq!(show(Some("Pessoa 3"), Some("mic:3")).as_deref(), Some("Você"));
+        assert_eq!(show(None, Some("mic:9")).as_deref(), Some("Você"));
+        assert_eq!(show(Some("Pessoa 5"), Some("mic:5")).as_deref(), Some("Bia"));
+        assert_eq!(show(Some("Pessoa 8"), Some("system:8")).as_deref(), Some("Pessoa 8"));
+        assert_eq!(show(None, Some("system:2")), None);
+        assert_eq!(show(Some("Tavares"), None).as_deref(), Some("Tavares"));
+    }
+
+    #[test]
+    fn default_labels_and_mic_keys() {
+        for label in ["", "Você", "mic", "Pessoa", "Pessoa 1", "Pessoa 42"] {
+            assert!(is_default_speaker_label(label), "{label}");
+        }
+        for label in ["Tavares", "Pessoa Jurídica", "Pessoa 3b"] {
+            assert!(!is_default_speaker_label(label), "{label}");
+        }
+        assert!(is_mic_key("mic") && is_mic_key("mic:0") && is_mic_key("MIC:12"));
+        assert!(!is_mic_key("system:1") && !is_mic_key("microfone") && !is_mic_key(""));
+    }
 
     #[test]
     fn match_context_never_splits_a_multibyte_char() {

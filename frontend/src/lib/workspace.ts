@@ -331,57 +331,120 @@ export interface ConversationTurn {
   id: string;
   start: number;
   speaker: string;
+  /** Voz do primeiro trecho do balão: é ela que muda de nome no seletor. */
   speakerKey: string;
   mine: boolean;
+  /**
+   * O app não sabe com segurança de quem é: reunião salva sem vozes, ou uma
+   * voz do sistema com tão poucas falas que costuma ser ruído do agrupamento.
+   */
+  uncertain: boolean;
   lines: string[];
 }
 
 const MIC_KEYS = new Set(['mic', 'microphone', 'me', 'user']);
 
+/** `mic`, `mic:0`, `mic:12`: voz captada pelo microfone (a pessoa neste computador). */
 export function isMineKey(speakerKey: string | null | undefined): boolean {
-  return !!speakerKey && MIC_KEYS.has(speakerKey.toLowerCase());
+  const key = speakerKey?.trim().toLowerCase();
+  return !!key && (MIC_KEYS.has(key) || key.startsWith('mic:'));
+}
+
+const DEFAULT_LABELS = new Set(['você', 'mic', 'system', 'participante', 'participantes', 'pessoa']);
+
+/** Rótulo que ninguém escolheu: vazio, nome do canal, "Você" ou "Pessoa N". */
+export function isDefaultSpeakerLabel(label: string | null | undefined): boolean {
+  const value = label?.trim() ?? '';
+  return !value || DEFAULT_LABELS.has(value.toLowerCase()) || /^Pessoa \d+$/.test(value);
+}
+
+/** Uma voz do sistema com menos falas que isso fica como "Participante". */
+export function minorVoiceThreshold(systemSegments: number): number {
+  return Math.max(3, Math.ceil(systemSegments * 0.03));
 }
 
 /** Junta falas seguidas da mesma voz (até `gapSeconds` de pausa) em um balão. */
 const MAX_TURN_LINES = 8;
 
+/**
+ * Monta os balões da Conversa.
+ *
+ * - Microfone: é você. Toda voz do microfone sem um nome escolhido aparece com
+ *   `myName` (o agrupamento por timbre costuma partir uma só voz em várias).
+ * - Sistema: cada voz separada pelo timbre vira uma pessoa ("Pessoa N" até
+ *   alguém dar o nome). Vozes com pouquíssimas falas e reuniões salvas sem
+ *   vozes ficam como "Participante", marcadas como incertas.
+ */
 export function buildTurns(segments: ConversationSegment[], myName = 'Você', gapSeconds = 45): ConversationTurn[] {
+  const counts = new Map<string, number>();
+  let systemSegments = 0;
+  for (const segment of segments) {
+    const key = segment.speakerKey?.trim();
+    if (!segment.text.trim() || !key || isMineKey(key) || key === 'system' || key === 'unknown') continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    systemSegments += 1;
+  }
+  const threshold = minorVoiceThreshold(systemSegments);
+
   const turns: ConversationTurn[] = [];
   let lastTime = 0;
   for (const segment of segments) {
     const text = segment.text.trim();
     if (!text) continue;
-    const speakerKey = segment.speakerKey || 'unknown';
+    const speakerKey = segment.speakerKey?.trim() || 'unknown';
     const mine = isMineKey(speakerKey);
-    const speaker = segment.speaker?.trim() || (mine ? myName : 'Participante');
+    const label = segment.speaker?.trim() || '';
+    const named = !isDefaultSpeakerLabel(label);
+    let speaker: string;
+    let uncertain = false;
+    if (mine) {
+      speaker = named ? label : myName;
+    } else if (named) {
+      speaker = label;
+    } else if (speakerKey === 'unknown' || speakerKey === 'system' || (counts.get(speakerKey) ?? 0) < threshold || !label.startsWith('Pessoa')) {
+      speaker = 'Participante';
+      uncertain = true;
+    } else {
+      speaker = label;
+    }
     const last = turns[turns.length - 1];
     // Um balão não passa de MAX_TURN_LINES falas: reunião sem vozes separadas viraria um bloco só.
-    if (last && last.speakerKey === speakerKey && last.speaker === speaker && segment.timestamp - lastTime <= gapSeconds && last.lines.length < MAX_TURN_LINES) {
+    if (last && last.mine === mine && last.speaker === speaker && segment.timestamp - lastTime <= gapSeconds && last.lines.length < MAX_TURN_LINES) {
       last.lines.push(text);
     } else {
-      turns.push({ id: segment.id, start: segment.timestamp, speaker, speakerKey, mine, lines: [text] });
+      turns.push({ id: segment.id, start: segment.timestamp, speaker, speakerKey, mine, uncertain, lines: [text] });
     }
     lastTime = segment.timestamp;
   }
   return turns;
 }
 
-const NAME_COLORS = [
-  'text-sky-600 dark:text-sky-400',
-  'text-violet-600 dark:text-violet-400',
-  'text-amber-600 dark:text-amber-400',
-  'text-rose-600 dark:text-rose-400',
-  'text-emerald-600 dark:text-emerald-400',
-  'text-fuchsia-600 dark:text-fuchsia-400',
-  'text-orange-600 dark:text-orange-400',
-  'text-cyan-600 dark:text-cyan-400',
-];
+/** O que a Conversa consegue dizer sobre quem falou. */
+export interface ConversationVoices {
+  /** Pessoas com nome ou "Pessoa N" (você incluído quando o microfone gravou). */
+  people: number;
+  /** Há falas marcadas como "Participante" (voz incerta). */
+  hasUncertain: boolean;
+  /** O microfone gravou alguma fala. */
+  hasMine: boolean;
+  /** Alguma fala tem voz separada (reuniões antigas podem não ter). */
+  hasVoices: boolean;
+  /** Há vozes do sistema separadas só pelo timbre, sem nome escolhido. */
+  hasGuessedVoices: boolean;
+}
 
-/** Cor estável por nome, como nos grupos de mensagens. */
-export function nameColor(name: string): string {
-  let hash = 0;
-  for (let index = 0; index < name.length; index += 1) hash = (hash * 31 + name.charCodeAt(index)) >>> 0;
-  return NAME_COLORS[hash % NAME_COLORS.length];
+export function describeVoices(segments: ConversationSegment[], turns: ConversationTurn[]): ConversationVoices {
+  const people = new Set(turns.filter((turn) => !turn.uncertain).map((turn) => `${turn.mine}|${turn.speaker}`));
+  return {
+    people: people.size,
+    hasUncertain: turns.some((turn) => turn.uncertain),
+    hasMine: turns.some((turn) => turn.mine),
+    hasVoices: segments.some((segment) => {
+      const key = segment.speakerKey?.trim();
+      return !!key && key !== 'unknown';
+    }),
+    hasGuessedVoices: turns.some((turn) => !turn.mine && !turn.uncertain && /^Pessoa \d+$/.test(turn.speaker)),
+  };
 }
 
 /** Nomes dos participantes de cada reunião (para a busca). */
