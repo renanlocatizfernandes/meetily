@@ -4,6 +4,17 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 5/dez/2026: piloto automático na aba Resumo e tema nas Configurações (versão 1.7.0)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Piloto automático | Cartão dentro da aba Resumo (aberto quando falhou, fechado quando deu certo); sem resumo, a aba mostra as listas do piloto; o ícone da aba gira enquanto ele roda, sem trocar a aba. Um piloto interrompido deixa de ficar "trabalhando…". | `Autopilot/*`, `MeetingDetails/SummaryPanel.tsx`, `meeting-details/page-content.tsx`, `autopilot/commands.rs`, `autopilot/service.rs` |
+| Barra lateral (§9, §16) | A linha gira enquanto o piloto trabalha, com o estado no nome acessível; a busca acha por participante ("Com …"). O tema saiu do rodapé. | `Sidebar/*`, `lib/agenda.ts` |
+| Configurações (§12) | Cartão "Aparência" em Geral (Sistema, Claro, Escuro), um radiogroup com rótulo. | `Shell/ThemeSwitch.tsx`, `PreferenceSettings.tsx` |
+| Agenda | Só calendário ("Dia" e "Semana"), títulos curtos, aviso de período vazio com "Ir para a última reunião". | `Agenda/AgendaView.tsx` |
+
+Detalhes nas linhas Layout e Barra lateral abaixo. Nenhum comando nem atalho de menu mudou.
+
 ## Rodada de 4/dez/2026: ajuda ao vivo por reunião (versão 1.6.3)
 
 | Área | Mudança | Onde |
