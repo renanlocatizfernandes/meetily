@@ -195,6 +195,39 @@ export function hasContent(result: AutopilotResult | null): boolean {
 
 /* ---------- Texto para copiar ---------- */
 
+/** What the autopilot pulled from the conversation, for the Summary tab while there is no summary. */
+export interface AutopilotDigest {
+  tasks: AutopilotTask[];
+  decisions: string[];
+  pending: string[];
+}
+
+/** The lists worth showing in place of an empty summary, or null when there is nothing (or it is still running). */
+export function digestFromAutopilot(result: AutopilotResult | null): AutopilotDigest | null {
+  if (!result || result.status === 'running') return null;
+  const { tasks, decisions, pending } = result;
+  if (tasks.length === 0 && decisions.length === 0 && pending.length === 0) return null;
+  return { tasks, decisions, pending };
+}
+
+export type AutopilotPlacement = 'none' | 'top' | 'below';
+
+/**
+ * Where the autopilot card goes in the Summary tab: below the summary or the
+ * digest when there is one, on top of the empty state when it only has a note
+ * (failed) or is still running, and nowhere when there is nothing to show.
+ */
+export function autopilotPlacement(hasSummary: boolean, result: AutopilotResult | null): AutopilotPlacement {
+  if (!hasContent(result)) return 'none';
+  if (hasSummary || digestFromAutopilot(result)) return 'below';
+  return 'top';
+}
+
+/** The card opens by itself only when something went wrong or was left half done. */
+export function autopilotStartsOpen(result: AutopilotResult | null): boolean {
+  return result?.status === 'failed' || result?.status === 'partial';
+}
+
 export function tasksToText(tasks: AutopilotTask[]): string {
   return tasks
     .map((task) => {
@@ -254,6 +287,16 @@ export async function getAutopilotResult(meetingId: string): Promise<AutopilotRe
     return normalizeResult(await invoke('get_autopilot_result', { meetingId }));
   } catch {
     return null;
+  }
+}
+
+/** Reuniões com o piloto rodando ou na fila. Fora do app nativo, ou com erro, vazio. */
+export async function listRunningAutopilot(): Promise<string[]> {
+  try {
+    const ids = await invoke('list_running_autopilot');
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
   }
 }
 

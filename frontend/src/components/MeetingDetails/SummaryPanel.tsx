@@ -4,6 +4,9 @@ import { MeetingSummary, Summary, Transcript } from '@/types';
 import type { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
 import { LazyBlockNoteSummaryView } from '@/components/AISummary/LazyBlockNoteSummaryView';
 import { EmptyStateSummary } from '@/components/EmptyStateSummary';
+import { AutopilotDigest } from '@/components/Autopilot/AutopilotDigest';
+import { AutopilotPanel } from '@/components/Autopilot/AutopilotPanel';
+import { autopilotPlacement, autopilotStartsOpen, digestFromAutopilot, type AutopilotResult } from '@/lib/autopilot';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { SummaryGeneratorButtonGroup } from './SummaryGeneratorButtonGroup';
 import { SummaryUpdaterButtonGroup } from './SummaryUpdaterButtonGroup';
@@ -57,6 +60,9 @@ interface SummaryPanelProps {
   onAutoTemplateChange?: (enabled: boolean) => void;
   isModelConfigLoading?: boolean;
   onOpenModelSettings?: (openFn: () => void) => void;
+  /** Resultado do piloto automático, carregado uma vez pela página. */
+  autopilot?: { result: AutopilotResult | null; reload: () => void | Promise<void>; finishedSeq: number };
+  onMeetingUpdated?: () => void | Promise<void>;
 }
 
 export function SummaryPanel({
@@ -89,6 +95,8 @@ export function SummaryPanel({
   onAutoTemplateChange,
   isModelConfigLoading = false,
   onOpenModelSettings,
+  autopilot,
+  onMeetingUpdated,
 }: SummaryPanelProps) {
   const [summaryLang, setSummaryLang] = useState<string | null>(null);
   const [summaryLangStorage, setSummaryLangStorage] = useState<SummaryLanguageStorage>('metadata');
@@ -246,6 +254,23 @@ export function SummaryPanel({
     </Popover>
   );
 
+  // Sem resumo, a aba mostra o que o piloto automático já tirou da conversa.
+  const autopilotResult = autopilot?.result ?? null;
+  const autopilotDigest = digestFromAutopilot(autopilotResult);
+  const placement = autopilotPlacement(hasSummary, autopilotResult);
+  const autopilotCard = (showLists: boolean, defaultOpen: boolean) =>
+    autopilot && placement !== 'none' ? (
+      <AutopilotPanel
+        meetingId={meeting.id}
+        result={autopilot.result}
+        reload={autopilot.reload}
+        finishedSeq={autopilot.finishedSeq}
+        showLists={showLists}
+        defaultOpen={defaultOpen}
+        onMeetingUpdated={onMeetingUpdated}
+      />
+    ) : null;
+
   return (
     <div data-find-root="summary" className="flex-1 min-w-0 flex flex-col bg-background overflow-hidden h-full w-full @container">
       {/* Top-level actions — always visible, same pattern as TranscriptPanel */}
@@ -296,13 +321,32 @@ export function SummaryPanel({
             <div className="skeleton h-3.5 w-8/12" />
           </div>
         </div>
-      ) : !hasSummary ? (
-        <EmptyStateSummary
+      ) : !hasSummary && autopilotDigest ? (
+        <AutopilotDigest
+          digest={autopilotDigest}
           onGenerate={() => onGenerateSummary(customPrompt)}
           hasModel={modelConfig.provider !== null && modelConfig.model !== null}
           isGenerating={isSummaryLoading}
           error={summaryError}
-        />
+        >
+          {autopilotCard(false, false)}
+        </AutopilotDigest>
+      ) : !hasSummary ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto custom-scrollbar">
+          {placement === 'top' && (
+            <div className="mx-auto w-full max-w-[820px] px-6 pt-4">
+              {autopilotCard(true, autopilotStartsOpen(autopilotResult))}
+            </div>
+          )}
+          <div className="min-h-0 flex-1">
+            <EmptyStateSummary
+              onGenerate={() => onGenerateSummary(customPrompt)}
+              hasModel={modelConfig.provider !== null && modelConfig.model !== null}
+              isGenerating={isSummaryLoading}
+              error={summaryError}
+            />
+          </div>
+        </div>
       ) : (
         <div className="flex-1 overflow-y-auto overflow-x-auto min-h-0 custom-scrollbar">
           {/* Área onde a busca no documento (⌘F / Ctrl+F) procura no resumo */}
@@ -333,6 +377,9 @@ export function SummaryPanel({
               }`}>
               <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
             </div>
+          )}
+          {placement === 'below' && (
+            <div className="mx-auto w-full max-w-[820px] px-6 pb-6">{autopilotCard(true, false)}</div>
           )}
         </div>
       )}

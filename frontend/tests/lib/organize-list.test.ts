@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { meetingListDetail, meetingListTitle, meetingMatchesQuery, normalizeMeetingOrg, type MeetingOrg } from '../../src/lib/organize';
+import { meetingListCategory, meetingListDetail, meetingListTitle, meetingMatchesQuery, normalizeMeetingOrg, type MeetingOrg } from '../../src/lib/organize';
 import { clientColorVar } from '../../src/lib/speakerColors';
 
 const now = new Date(2026, 11, 4, 18, 0);
@@ -53,5 +53,20 @@ describe('lista de conversas', () => {
   test('cada cliente tem sempre a mesma cor', () => {
     expect(clientColorVar('Nortec')).toBe(clientColorVar('nortec'));
     expect(clientColorVar('Nortec')).toMatch(/^hsl\(var\(--speaker-\d+\)\)$/);
+  });
+});
+
+describe('categoria ao lado do título curto', () => {
+  test('sem cliente, a categoria aparece', () => {
+    expect(meetingListCategory(meeting({ client: null, category: 'Suporte' }))).toBe('Suporte');
+  });
+
+  test('"Outros" e "Cliente" não dizem nada', () => {
+    expect(meetingListCategory(meeting({ client: null, category: 'Outros' }))).toBeNull();
+    expect(meetingListCategory(meeting({ client: null, category: 'cliente' }))).toBeNull();
+  });
+
+  test('com cliente, o cliente toma o lugar da categoria', () => {
+    expect(meetingListCategory(meeting({ client: 'Cedro', category: 'Suporte' }))).toBeNull();
   });
 });

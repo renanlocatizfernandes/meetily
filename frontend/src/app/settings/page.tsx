@@ -35,7 +35,7 @@ import { TopBar } from '@/components/Shell/TopBar';
 
 // Seções das configurações (os valores das abas existentes foram mantidos)
 const TABS = [
-  { value: 'general', label: 'Geral', description: 'Notificações, armazenamento e privacidade.', icon: Settings2 },
+  { value: 'general', label: 'Geral', description: 'Aparência, notificações, armazenamento e privacidade.', icon: Settings2 },
   { value: 'recording', label: 'Gravação', description: 'Dispositivos, arquivos de áudio e gravação automática.', icon: Mic },
   { value: 'transcription', label: 'Transcrição', description: 'Modelo e idioma da transcrição.', icon: DatabaseIcon },
   { value: 'summaryModels', label: 'Resumo', description: 'Modelo, idioma e geração automática do resumo.', icon: SparkleIcon },

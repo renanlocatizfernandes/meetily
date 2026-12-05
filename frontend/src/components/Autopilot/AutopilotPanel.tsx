@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Loader2, Plane, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Loader2, Plane, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,95 +9,50 @@ import {
   STEP_LABELS,
   applyAutopilotSuggestion,
   emailToText,
-  getAutopilotResult,
   hasContent,
-  listToText,
-  listenAutopilotEvents,
   providerLabel,
   runAutopilotForMeeting,
-  tasksToText,
   type AutopilotResult,
   type AutopilotStepKey,
 } from '@/lib/autopilot';
+import { AutopilotLists, Group, copyText } from './AutopilotLists';
 
 interface Props {
   meetingId: string;
+  /** Resultado carregado pela página (useAutopilotResult), que o mantém em dia. */
+  result: AutopilotResult | null;
+  reload: () => void | Promise<void>;
+  /** Muda a cada execução que termina; solta o "trabalhando…" iniciado aqui. */
+  finishedSeq: number;
+  /** Falso quando o bloco do piloto já mostra as listas logo acima. */
+  showLists?: boolean;
+  defaultOpen?: boolean;
   /** Chamado depois que o piloto muda título ou etiquetas da conversa. */
   onMeetingUpdated?: () => void | Promise<void>;
 }
 
-async function copy(text: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(done);
-  } catch {
-    toast.error('Não foi possível copiar');
-  }
-}
-
-function Group({ title, onCopy, children }: { title: string; onCopy?: () => void; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-        {onCopy && (
-          <Button variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-xs text-muted-foreground" onClick={onCopy}>
-            <Copy className="h-3 w-3" aria-hidden />
-            Copiar
-          </Button>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/** Resultado do piloto automático na página da reunião. Some quando não há nada a mostrar. */
-export function AutopilotPanel({ meetingId, onMeetingUpdated }: Props) {
-  const [result, setResult] = useState<AutopilotResult | null>(null);
-  const [open, setOpen] = useState(false);
+/** Cartão do piloto automático na aba Resumo. Some quando não há nada a mostrar. */
+export function AutopilotPanel({
+  meetingId,
+  result,
+  reload: load,
+  finishedSeq,
+  showLists = true,
+  defaultOpen = false,
+  onMeetingUpdated,
+}: Props) {
+  const [open, setOpen] = useState(defaultOpen);
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState<'title' | 'tags' | null>(null);
-  // Progress events trigger overlapping loads; only the newest one may update the panel.
-  const loadSeq = useRef(0);
-  // The parent passes a new callback on every render; a ref keeps the listeners stable.
-  const onUpdatedRef = useRef(onMeetingUpdated);
-  onUpdatedRef.current = onMeetingUpdated;
-
-  const load = useCallback(async () => {
-    const id = ++loadSeq.current;
-    const value = await getAutopilotResult(meetingId);
-    if (id === loadSeq.current) setResult(value);
-  }, [meetingId]);
 
   useEffect(() => {
-    setResult(null);
-    setOpen(false);
-    void load();
-  }, [load]);
+    setOpen(defaultOpen);
+    setBusy(false);
+  }, [meetingId, defaultOpen]);
 
   useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    listenAutopilotEvents({
-      onProgress: (event) => {
-        if (event.meetingId === meetingId) void load();
-      },
-      onFinished: (event) => {
-        if (event.meetingId !== meetingId) return;
-        setBusy(false);
-        void load();
-        void onUpdatedRef.current?.();
-      },
-    }).then((fn) => {
-      if (active) unlisten = fn;
-      else fn();
-    });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, [meetingId, load]);
+    setBusy(false);
+  }, [finishedSeq]);
 
   const rerun = async () => {
     setBusy(true);
@@ -121,7 +76,7 @@ export function AutopilotPanel({ meetingId, onMeetingUpdated }: Props) {
       await applyAutopilotSuggestion(meetingId, kind);
       toast.success(kind === 'title' ? 'Título aplicado' : 'Etiquetas adicionadas');
       void load();
-      void onUpdatedRef.current?.();
+      void onMeetingUpdated?.();
     } catch {
       toast.error('Não foi possível aplicar a sugestão');
     } finally {
@@ -133,14 +88,8 @@ export function AutopilotPanel({ meetingId, onMeetingUpdated }: Props) {
 
   const running = result.status === 'running' || busy;
   const steps = (Object.keys(STEP_LABELS) as AutopilotStepKey[]).filter((key) => result.steps[key] && result.steps[key] !== 'off');
-  const text = {
-    tasks: tasksToText(result.tasks),
-    decisions: listToText('Decisões', result.decisions),
-    pending: listToText('Pendências', result.pending),
-  };
-
   return (
-    <section className="border-b bg-muted/20 px-4 py-2 text-sm" aria-label="Piloto automático">
+    <section className="rounded-lg border bg-muted/20 px-4 py-2 text-sm" aria-label="Piloto automático">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -193,37 +142,7 @@ export function AutopilotPanel({ meetingId, onMeetingUpdated }: Props) {
             </ul>
           )}
 
-          {result.tasks.length > 0 && (
-            <Group title="Tarefas" onCopy={() => copy(text.tasks, 'Tarefas copiadas')}>
-              <ul className="space-y-1">
-                {result.tasks.map((task, index) => (
-                  <li key={`${index}-${task.text}`} className="flex flex-wrap items-baseline gap-x-2">
-                    <span>{task.text}</span>
-                    {task.owner && <span className="text-xs text-muted-foreground">· {task.owner}</span>}
-                    {task.due && <span className="text-xs text-muted-foreground">· até {task.due}</span>}
-                  </li>
-                ))}
-              </ul>
-            </Group>
-          )}
-          {result.decisions.length > 0 && (
-            <Group title="Decisões" onCopy={() => copy(text.decisions, 'Decisões copiadas')}>
-              <ul className="list-disc space-y-1 pl-5">
-                {result.decisions.map((item, index) => (
-                  <li key={`${index}-${item}`}>{item}</li>
-                ))}
-              </ul>
-            </Group>
-          )}
-          {result.pending.length > 0 && (
-            <Group title="Pendências" onCopy={() => copy(text.pending, 'Pendências copiadas')}>
-              <ul className="list-disc space-y-1 pl-5">
-                {result.pending.map((item, index) => (
-                  <li key={`${index}-${item}`}>{item}</li>
-                ))}
-              </ul>
-            </Group>
-          )}
+          {showLists && <AutopilotLists digest={result} />}
 
           {(result.suggestedTitle || result.suggestedTags.length > 0) && (
             <Group title="Título e etiquetas sugeridos">
@@ -259,7 +178,7 @@ export function AutopilotPanel({ meetingId, onMeetingUpdated }: Props) {
           )}
 
           {result.emailBody && (
-            <Group title="Rascunho de e-mail (não enviado)" onCopy={() => copy(emailToText(result), 'E-mail copiado')}>
+            <Group title="Rascunho de e-mail (não enviado)" onCopy={() => copyText(emailToText(result), 'E-mail copiado')}>
               {result.emailSubject && <p className="font-medium">{result.emailSubject}</p>}
               <pre className="whitespace-pre-wrap rounded-lg border bg-background p-3 font-sans text-sm">{result.emailBody}</pre>
             </Group>

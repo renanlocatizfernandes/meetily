@@ -107,3 +107,30 @@ export function matchesAgendaQuery(meeting: MeetingOrg, people: string[], query:
   );
   return terms.every((term) => haystack.includes(term));
 }
+
+/** Nomes que casam com alguma palavra da busca (sem acento nem maiúsculas), na ordem original. */
+export function matchedPeople(people: string[], query: string): string[] {
+  const terms = foldText(query).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [];
+  return people.filter((name) => {
+    const folded = foldText(name);
+    return terms.some((term) => folded.includes(term));
+  });
+}
+
+/** "Com Ana Lima", "Com Ana Lima, Bruno Reis" ou "Com Ana Lima, Bruno Reis e mais 2". */
+export function peopleLine(names: string[]): string | null {
+  if (names.length === 0) return null;
+  const shown = names.slice(0, 2).join(', ');
+  const rest = names.length - 2;
+  return rest > 0 ? `Com ${shown} e mais ${rest}` : `Com ${shown}`;
+}
+
+/** A reunião mais recente que começou antes de `start`, ou null. */
+export function lastItemBefore(items: AgendaItem[], start: Date): AgendaItem | null {
+  let last: AgendaItem | null = null;
+  for (const item of items) {
+    if (item.start.getTime() < start.getTime() && (!last || item.start.getTime() > last.start.getTime())) last = item;
+  }
+  return last;
+}

@@ -21,6 +21,7 @@ import {
   type ConversationTurn,
   type ConversationVoices,
   type Participant,
+  voiceNotes,
 } from '@/lib/workspace';
 import { assignSpeakerColors, speakerColorStyle } from '@/lib/speakerColors';
 import { cn } from '@/lib/utils';
@@ -159,25 +160,6 @@ function Bubble({ turn, color, participants, onRename }: {
 function peopleLabel(voices: ConversationVoices): string {
   if (voices.people === 0) return 'vozes não separadas';
   return voices.people === 1 ? '1 pessoa' : `${voices.people} pessoas`;
-}
-
-/** O que a Conversa não consegue saber com segurança, dito com clareza. */
-export function voiceNotes(voices: ConversationVoices): string[] {
-  if (!voices.hasVoices) {
-    return ['Esta reunião foi salva sem separar as vozes, então as falas aparecem como “Participante”.'];
-  }
-  const notes: string[] = [];
-  if (!voices.hasMine) {
-    notes.push('O microfone não gravou nenhuma fala nesta reunião: não dá para separar você de quem estava na chamada.');
-  }
-  if (voices.hasGuessedVoices) {
-    notes.push('Quem está na chamada foi separado pelo timbre da voz, e duas pessoas podem se misturar.');
-  }
-  if (voices.hasUncertain) {
-    notes.push('“Participante ?” é uma voz que não deu para identificar.');
-  }
-  if (notes.length > 0) notes.push('Clique num nome para dizer quem é.');
-  return notes;
 }
 
 /** A reunião como uma conversa de mensagens: um balão por fala, com o nome de quem falou. */

@@ -1004,6 +1004,7 @@ pub fn run() {
             autopilot::commands::save_autopilot_settings,
             autopilot::commands::get_autopilot_status,
             autopilot::commands::get_autopilot_result,
+            autopilot::commands::list_running_autopilot,
             autopilot::commands::run_autopilot_for_meeting,
             autopilot::commands::apply_autopilot_suggestion,
             organize::commands::list_meetings_organized,

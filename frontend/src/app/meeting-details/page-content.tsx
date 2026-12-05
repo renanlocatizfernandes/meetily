@@ -22,7 +22,7 @@ import { SpeakerSuggestions } from '@/components/MeetingDetails/SpeakerSuggestio
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
-import { MoreHorizontal, Tags } from 'lucide-react';
+import { MoreHorizontal, Plus, Tags } from 'lucide-react';
 import { ExportMenuItems } from '@/components/MeetingDetails/ExportMenuItems';
 import { DocumentFindBar } from '@/components/MeetingDetails/DocumentFindBar';
 import { useDocumentFind } from '@/hooks/meeting-details/useDocumentFind';
@@ -38,7 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { MeetingChips } from '@/components/Organize/MeetingChips';
-import { AutopilotPanel } from '@/components/Autopilot/AutopilotPanel';
+import { useAutopilotResult } from '@/components/Autopilot/useAutopilotResult';
 import { MeetingMenuItems, useMeetingActions } from '@/components/Organize/MeetingActions';
 import { formatDuration, formatMeetingWhen, plainMeetingOrg } from '@/lib/organize';
 
@@ -77,6 +77,15 @@ export default function PageContent({
 }) {
   // State
   const [customPrompt, setCustomPrompt] = useState<string>('');
+  // A caixa de contexto fica recolhida num botão; aberta, fica assim enquanto tiver texto.
+  const [contextOpen, setContextOpen] = useState(false);
+  const contextRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    setContextOpen(false);
+  }, [meeting.id]);
+  useEffect(() => {
+    if (contextOpen) contextRef.current?.focus();
+  }, [contextOpen]);
   const isRecording = false;
   // Aba aberta: a última escolhida (vale para todas as reuniões); sem escolha, o resumo.
   const [activeTab, setActiveTab] = useState<MeetingTab>(() => readStoredMeetingTab());
@@ -246,6 +255,10 @@ export default function PageContent({
     wasSummaryBusyRef.current = summaryBusy;
   }, [summaryBusy, summaryGeneration.summaryStatus]);
 
+  // O piloto automático vive na aba Resumo; enquanto ele roda, o ícone da aba gira.
+  const autopilot = useAutopilotResult(meeting.id, onMeetingUpdated);
+  const autopilotRunning = autopilot.result?.status === 'running';
+
   // Auto-generate only after the model configuration has settled.
   useEffect(() => {
     if (
@@ -330,7 +343,6 @@ export default function PageContent({
         }
       />
       {meetingDialogs}
-      <AutopilotPanel meetingId={meeting.id} onMeetingUpdated={onMeetingUpdated} />
       <SpeakerSuggestions
         suggestions={speakerSuggestions.suggestions}
         onConfirm={speakerSuggestions.confirm}
@@ -360,7 +372,7 @@ export default function PageContent({
         <MeetingTabs
           activeTab={activeTab}
           onTabChange={changeTab}
-          summaryBusy={summaryBusy}
+          summaryBusy={summaryBusy || autopilotRunning}
           chat={<ConversationView meetingId={meeting.id} refreshKey={speakersVersion + (totalCount ?? meetingData.transcripts.length)} />}
           transcript={
             <TranscriptPanel
@@ -385,7 +397,7 @@ export default function PageContent({
           }
           summary={
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1">
+              <div className="flex min-h-0 flex-1 flex-col">
                 <SummaryPanel
                   meeting={meeting}
                   meetingTitle={meetingData.meetingTitle}
@@ -416,18 +428,31 @@ export default function PageContent({
                   onAutoTemplateChange={templates.setAutoTemplate}
                   isModelConfigLoading={isModelConfigLoading}
                   onOpenModelSettings={handleRegisterModalOpen}
+                  autopilot={autopilot}
+                  onMeetingUpdated={onMeetingUpdated}
                 />
               </div>
               {meetingData.transcripts.length > 0 && (
                 <div className="shrink-0 border-t border-border p-2">
                   <div className="mx-auto w-full max-w-[820px]">
-                    <textarea
-                      aria-label="Contexto para o resumo"
-                      placeholder="Contexto para o resumo: quem participou, objetivo da reunião, pontos importantes…"
-                      className="min-h-[60px] w-full resize-y rounded-md border border-border bg-card px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
-                      value={customPrompt}
-                      onChange={(event) => setCustomPrompt(event.target.value)}
-                    />
+                    {contextOpen || customPrompt.trim() ? (
+                      <textarea
+                        ref={contextRef}
+                        aria-label="Contexto para o resumo"
+                        placeholder="Contexto para o resumo: quem participou, objetivo da reunião, pontos importantes…"
+                        className="min-h-[60px] w-full resize-y rounded-md border border-border bg-card px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring"
+                        value={customPrompt}
+                        onChange={(event) => setCustomPrompt(event.target.value)}
+                        onBlur={() => {
+                          if (!customPrompt.trim()) setContextOpen(false);
+                        }}
+                      />
+                    ) : (
+                      <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={() => setContextOpen(true)}>
+                        <Plus className="h-4 w-4" aria-hidden />
+                        Adicionar contexto para o resumo
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}

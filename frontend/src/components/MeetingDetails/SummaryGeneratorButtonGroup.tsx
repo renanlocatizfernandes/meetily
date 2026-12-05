@@ -21,6 +21,7 @@ import {
 import { Sparkles, Settings, Loader2, FileText, Check, Square } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { useState, useEffect, ReactNode } from 'react';
+import { generateButtonMode } from './summaryToolbar';
 
 interface SummaryGeneratorButtonGroupProps {
   languageSlot?: ReactNode;
@@ -84,12 +85,12 @@ export function SummaryGeneratorButtonGroup({
     return null;
   }
 
-  const isGenerating = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
+  const generateMode = generateButtonMode(hasSummary, summaryStatus);
 
   return (
     <ButtonGroup>
-      {/* Generate Summary or Stop button */}
-      {isGenerating ? (
+      {/* Parar enquanto gera; "Gerar resumo de novo" quando já existe resumo. Sem resumo, o botão fica no meio da aba. */}
+      {generateMode === 'stop' ? (
         <Button
           variant="outline"
           size="sm"
@@ -103,7 +104,7 @@ export function SummaryGeneratorButtonGroup({
           <Square size={18} fill="currentColor" />
           <span className="hidden @[24rem]:inline">Parar</span>
         </Button>
-      ) : (
+      ) : generateMode === 'regenerate' && (
         <Button
           variant="outline"
           size="sm"
@@ -116,7 +117,7 @@ export function SummaryGeneratorButtonGroup({
           title={
             isModelConfigLoading
               ? 'Carregando a configuração do modelo...'
-              : hasSummary ? 'Gerar resumo de novo' : 'Gerar resumo com IA'
+              : 'Gerar resumo de novo'
           }
         >
           {isModelConfigLoading ? (
@@ -127,7 +128,7 @@ export function SummaryGeneratorButtonGroup({
           ) : (
             <>
               <Sparkles size={18} />
-              <span className="hidden @[24rem]:inline">{hasSummary ? 'Gerar resumo de novo' : 'Gerar resumo'}</span>
+              <span className="hidden @[24rem]:inline">Gerar resumo de novo</span>
             </>
           )}
         </Button>

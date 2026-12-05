@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core"
 import Analytics from "@/lib/analytics"
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
+import { ThemeSwitch } from "@/components/Shell/ThemeSwitch"
 
 export function PreferenceSettings() {
   const {
@@ -148,6 +149,17 @@ export function PreferenceSettings() {
 
   return (
     <div className="mt-4 space-y-4 first:mt-0">
+      {/* Aparência: o tema saiu do rodapé da barra lateral */}
+      <div className="bg-card rounded-xl border border-border p-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-medium">Aparência</h2>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">Claro, escuro ou igual ao sistema.</p>
+          </div>
+          <ThemeSwitch />
+        </div>
+      </div>
+
       {/* Notifications Section */}
       <div className="bg-card rounded-xl border border-border p-5">
         <div className="flex items-center justify-between gap-6">
