@@ -1,19 +1,18 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import { TopBar } from '@/components/Shell/TopBar';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { foldText } from '@/lib/agenda';
-import { dueState, listTasks, onWorkspaceEvents, type Task, type TaskDirection } from '@/lib/workspace';
+import { firstOverdueTab, overdueByTab, type TaskGroups, type TaskTab } from '@/lib/taskTabs';
+import { dueState, listTasks, onWorkspaceEvents, type Task } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
 import { DIRECTION_LABELS, QuickAddTask, TaskList } from './TaskList';
 
-type TabValue = TaskDirection | 'done';
-
-const TABS: Array<{ value: TabValue; label: string; empty: string }> = [
+const TABS: Array<{ value: TaskTab; label: string; empty: string }> = [
   { value: 'mine', label: 'Com você', empty: 'Nada pendente com você.' },
   { value: 'theirs', label: 'Aguardando retorno', empty: 'Você não está esperando nada de ninguém.' },
   { value: 'unassigned', label: 'Sem responsável', empty: 'Toda tarefa tem dono.' },
@@ -32,7 +31,8 @@ function sortOpen(a: Task, b: Task): number {
 
 export function TasksView() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
-  const [tab, setTab] = useState<TabValue>('mine');
+  const [tab, setTab] = useState<TaskTab>('mine');
+  const openedOnce = useRef(false);
   const [client, setClient] = useState(ALL_CLIENTS);
   const [query, setQuery] = useState('');
 
@@ -70,28 +70,51 @@ export function TasksView() {
       done: filtered
         .filter((task) => task.status === 'done')
         .sort((a, b) => ((a.doneAt ?? '') < (b.doneAt ?? '') ? 1 : -1)),
-    } satisfies Record<TabValue, Task[]>;
+    } satisfies TaskGroups;
   }, [filtered]);
 
+  const overdueTabs = overdueByTab(groups);
+  const overdue = overdueTabs.mine + overdueTabs.theirs + overdueTabs.unassigned;
+
+  // Na primeira carga, abre onde estão as atrasadas. Depois, só a pessoa troca de aba:
+  // concluir uma tarefa não pode jogá-la para outro lugar.
+  useEffect(() => {
+    if (tasks === null || openedOnce.current) return;
+    openedOnce.current = true;
+    setTab(firstOverdueTab(groups) ?? 'mine');
+  }, [tasks, groups]);
+
+  // "Sem responsável" só aparece quando tem tarefa (sem contar o filtro) ou está aberta.
+  const hasUnassigned = all.some((task) => task.status !== 'done' && task.direction === 'unassigned');
+  const visibleTabs = TABS.filter((item) => item.value !== 'unassigned' || hasUnassigned || tab === 'unassigned');
   const current = TABS.find((item) => item.value === tab) ?? TABS[0];
-  const list = groups[tab];
-  const overdue = [...groups.mine, ...groups.theirs, ...groups.unassigned].filter((task) => dueState(task) === 'overdue').length;
+  const list = groups[current.value];
+  const showOverdue = () => {
+    const target = firstOverdueTab(groups);
+    if (target) setTab(target);
+  };
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-background">
       <TopBar
         title={<span className="block truncate px-2">Tarefas</span>}
         chips={overdue > 0 ? (
-          <span className="rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive">
+          <button
+            type="button"
+            onClick={showOverdue}
+            aria-label="Ver as tarefas atrasadas"
+            title="Ver as tarefas atrasadas"
+            className="rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {overdue === 1 ? '1 atrasada' : `${overdue} atrasadas`}
-          </span>
+          </button>
         ) : undefined}
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
         <div className="mx-auto w-full max-w-[820px] px-6 py-5">
           <div role="tablist" aria-label="Grupos de tarefas" className="flex flex-wrap gap-1 border-b">
-            {TABS.map((item) => (
+            {visibleTabs.map((item) => (
               <button
                 key={item.value}
                 type="button"
@@ -105,6 +128,15 @@ export function TasksView() {
               >
                 {item.label}
                 <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">{groups[item.value].length}</span>
+                {item.value !== 'done' && overdueTabs[item.value] > 0 && (
+                  <span
+                    title={overdueTabs[item.value] === 1 ? '1 atrasada' : `${overdueTabs[item.value]} atrasadas`}
+                    className="rounded-full bg-destructive/10 px-1.5 text-xs tabular-nums text-destructive"
+                  >
+                    <span aria-hidden="true">{overdueTabs[item.value]}</span>
+                    <span className="sr-only">{overdueTabs[item.value] === 1 ? '1 atrasada' : `${overdueTabs[item.value]} atrasadas`}</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>

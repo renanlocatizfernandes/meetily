@@ -416,12 +416,19 @@ export function meetingListTitle(meeting: MeetingOrg): string {
 const QUIET_CATEGORIES = new Set(['outros', 'cliente']);
 
 /**
+ * A categoria que a lista mostra ao lado do título curto: só sem cliente e
+ * quando diz algo ("Outros" e "Cliente" não dizem).
+ */
+export function meetingListCategory(meeting: MeetingOrg): string | null {
+  return !meeting.client && meeting.category && !QUIET_CATEGORIES.has(fold(meeting.category)) ? meeting.category : null;
+}
+
+/**
  * Segunda linha na lista, sem o cliente (que vai à parte, com a cor dele):
  * a categoria só quando não há cliente e ela diz algo, a data e a duração.
  */
 export function meetingListDetail(meeting: MeetingOrg, now: Date = new Date()): string {
-  const category = !meeting.client && meeting.category && !QUIET_CATEGORIES.has(fold(meeting.category)) ? meeting.category : null;
-  return [category, formatMeetingWhen(meeting.createdAt, now), formatDuration(meeting.durationSeconds)]
+  return [meetingListCategory(meeting), formatMeetingWhen(meeting.createdAt, now), formatDuration(meeting.durationSeconds)]
     .filter((part): part is string => Boolean(part))
     .join(' · ');
 }

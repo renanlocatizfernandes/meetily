@@ -1,11 +1,17 @@
 use tauri::{AppHandle, Runtime};
 
-use super::model::{AutopilotResult, AutopilotSettings, AutopilotStatus};
+use super::model::{AutopilotResult, AutopilotSettings, AutopilotStatus, STATUS_FAILED, STATUS_RUNNING};
 use super::{plan, service, store};
 
 fn db_error(error: sqlx::Error) -> String {
     log::error!("Autopilot: database error: {}", error);
     "Não foi possível acessar o banco de dados.".to_string()
+}
+
+/// Meetings whose autopilot is running or queued, so the sidebar can show them after a reload.
+#[tauri::command]
+pub async fn list_running_autopilot() -> Result<Vec<String>, String> {
+    Ok(service::running_ids())
 }
 
 #[tauri::command]
@@ -44,7 +50,19 @@ pub async fn get_autopilot_result<R: Runtime>(
     meeting_id: String,
 ) -> Result<Option<AutopilotResult>, String> {
     let pool = service::pool_from(&app)?;
-    store::get_result(&pool, &meeting_id).await.map_err(db_error)
+    let result = store::get_result(&pool, &meeting_id).await.map_err(db_error)?;
+    Ok(result.map(|result| settle_interrupted(result, service::is_running(&meeting_id))))
+}
+
+/// A run marked "running" in the database with nothing running in this process
+/// was cut short (the app closed mid-run). Show it as failed, so the meeting
+/// page offers "Rodar de novo" instead of spinning forever. Nothing is written.
+fn settle_interrupted(mut result: AutopilotResult, running: bool) -> AutopilotResult {
+    if result.status == STATUS_RUNNING && !running {
+        result.status = STATUS_FAILED.to_string();
+        result.note = Some("O piloto automático foi interrompido antes de terminar.".to_string());
+    }
+    result
 }
 
 /// Runs the enabled steps for one saved meeting now (even if the autopilot is
@@ -83,5 +101,42 @@ pub async fn apply_autopilot_suggestion<R: Runtime>(
         }
         "tags" => Err("Não há etiquetas sugeridas.".to_string()),
         _ => Err("Sugestão desconhecida.".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::autopilot::model::STATUS_DONE;
+
+    fn result(status: &str) -> AutopilotResult {
+        AutopilotResult {
+            meeting_id: "meeting-nortec".to_string(),
+            status: status.to_string(),
+            note: None,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_interrupted_run_shows_as_failed() {
+        let settled = settle_interrupted(result(STATUS_RUNNING), false);
+        assert_eq!(settled.status, STATUS_FAILED);
+        assert_eq!(settled.note.as_deref(), Some("O piloto automático foi interrompido antes de terminar."));
+    }
+
+    #[test]
+    fn a_live_run_keeps_running() {
+        let settled = settle_interrupted(result(STATUS_RUNNING), true);
+        assert_eq!(settled.status, STATUS_RUNNING);
+        assert_eq!(settled.note, None);
+    }
+
+    #[test]
+    fn finished_runs_are_untouched() {
+        assert_eq!(settle_interrupted(result(STATUS_DONE), false), result(STATUS_DONE));
+        let mut failed = result(STATUS_FAILED);
+        failed.note = Some("Sem provedor.".to_string());
+        assert_eq!(settle_interrupted(failed.clone(), false), failed);
     }
 }

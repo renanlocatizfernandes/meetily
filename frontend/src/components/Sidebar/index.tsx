@@ -35,10 +35,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ThemeSwitch } from '@/components/Shell/ThemeSwitch';
 import { SearchDialog } from '@/components/Shell/SearchDialog';
 import { useMeetingActions } from '@/components/Organize/MeetingActions';
 import { GROUP_BY_LABELS, meetingMatchesQuery, plainMeetingOrg, type GroupBy, type MeetingOrg } from '@/lib/organize';
+import { matchedPeople, matchesAgendaQuery, peopleLine } from '@/lib/agenda';
 import { saveMeetingFile, sendMeetingToObsidianNow } from '@/components/MeetingDetails/ExportMenuItems';
 import Logo from '../Logo';
 import { formatElapsed } from '@/lib/elapsed';
@@ -73,6 +73,8 @@ const Sidebar: React.FC = () => {
     isLoadingMeetings,
     groupBy,
     setGroupBy,
+    autopilotRunning,
+    participants,
   } = useSidebar();
 
   // Recording state from RecordingStateContext (single source of truth)
@@ -310,9 +312,25 @@ const Sidebar: React.FC = () => {
         if (activeFilter.kind === 'category' && meeting.category !== activeFilter.value) return false;
       }
       if (!trimmedQuery) return true;
-      return meetingMatchesQuery(meeting, trimmedQuery) || snippets.has(meeting.id);
+      return (
+        meetingMatchesQuery(meeting, trimmedQuery) ||
+        snippets.has(meeting.id) ||
+        matchesAgendaQuery(meeting, participants[meeting.id] ?? [], trimmedQuery)
+      );
     });
-  }, [organizedMeetings, activeFilter, trimmedQuery, snippets]);
+  }, [organizedMeetings, activeFilter, trimmedQuery, snippets, participants]);
+
+  // Reunião achada só pelo nome de quem participou: a linha diz quem ("Com Ana Lima").
+  const peopleLines = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!trimmedQuery) return map;
+    visibleMeetings.forEach((meeting) => {
+      if (meetingMatchesQuery(meeting, trimmedQuery) || snippets.has(meeting.id)) return;
+      const line = peopleLine(matchedPeople(participants[meeting.id] ?? [], trimmedQuery));
+      if (line) map.set(meeting.id, line);
+    });
+    return map;
+  }, [visibleMeetings, trimmedQuery, snippets, participants]);
 
   // Um filtro que deixou de existir (reunião excluída ou reclassificada) é removido
   useEffect(() => {
@@ -411,7 +429,6 @@ const Sidebar: React.FC = () => {
               <Mic />
             )}
           </IconButton>
-          <ThemeSwitch compact />
           <IconButton label="Enviar feedback" tooltipSide="right" active={isFeedbackPage} onClick={goToFeedback}>
             <MessagesSquare />
           </IconButton>
@@ -623,7 +640,9 @@ const Sidebar: React.FC = () => {
             isLoading={isLoadingMeetings}
             organizeAvailable={organizeAvailable}
             actions={actions}
+            autopilotRunning={autopilotRunning}
             snippets={snippets}
+            peopleLines={peopleLines}
             forceExpanded={hasFilter}
             onOpen={openMeeting}
             emptyState={emptyState}
@@ -631,7 +650,7 @@ const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Rodapé: gravação, tema, feedback e configurações */}
+      {/* Rodapé: gravação, feedback e configurações (o tema fica em Configurações > Geral) */}
       <div className="flex h-11 shrink-0 items-center gap-1 border-t border-sidebar-border px-2">
         <button
           type="button"
@@ -654,7 +673,6 @@ const Sidebar: React.FC = () => {
         </button>
         <span className="ml-auto" />
         <div className="flex shrink-0 items-center gap-1">
-        <ThemeSwitch />
         <IconButton label="Enviar feedback" tooltipSide="top" size="sm" active={isFeedbackPage} onClick={goToFeedback}>
           <MessagesSquare />
         </IconButton>

@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { MeetingMenuItems, type MeetingActions } from '@/components/Organize/MeetingActions';
 import { groupMeetings, meetingListDetail, meetingListTitle, type GroupBy, type MeetingOrg } from '@/lib/organize';
 import { clientColorVar } from '@/lib/speakerColors';
+import { rowStatusLabel } from './rowStatus';
 
 const COLLAPSED_GROUPS_KEY = 'meetily.sidebar.collapsedGroups';
 
@@ -40,8 +41,12 @@ interface ConversationListProps {
   isLoading: boolean;
   organizeAvailable: boolean;
   actions: MeetingActions;
+  /** Reuniões com o piloto automático trabalhando. */
+  autopilotRunning?: ReadonlySet<string>;
   /** Trecho da transcrição que casou com a busca, por reunião. */
   snippets: Map<string, string>;
+  /** "Com Ana Lima" quando a reunião casou só pelo nome de quem participou. */
+  peopleLines?: Map<string, string>;
   /** Com busca ativa os grupos ficam sempre abertos. */
   forceExpanded: boolean;
   onOpen: (meeting: MeetingOrg) => void;
@@ -55,7 +60,9 @@ export function ConversationList({
   isLoading,
   organizeAvailable,
   actions,
+  autopilotRunning,
   snippets,
+  peopleLines,
   forceExpanded,
   onOpen,
   emptyState,
@@ -131,7 +138,9 @@ export function ConversationList({
                     showClient={groupBy !== 'client'}
                     organizeAvailable={organizeAvailable}
                     actions={actions}
+                    autopilotRunning={autopilotRunning?.has(meeting.id) ?? false}
                     snippet={snippets.get(meeting.id) ?? null}
+                    peopleLine={peopleLines?.get(meeting.id) ?? null}
                     onOpen={onOpen}
                   />
                 ))}
@@ -151,7 +160,9 @@ interface ConversationRowProps {
   showClient: boolean;
   organizeAvailable: boolean;
   actions: MeetingActions;
+  autopilotRunning: boolean;
   snippet: string | null;
+  peopleLine: string | null;
   onOpen: (meeting: MeetingOrg) => void;
 }
 
@@ -161,14 +172,16 @@ const ConversationRow = React.memo(function ConversationRow({
   showClient,
   organizeAvailable,
   actions,
+  autopilotRunning,
   snippet,
+  peopleLine,
   onOpen,
 }: ConversationRowProps) {
   const listTitle = meetingListTitle(meeting);
   const detail = meetingListDetail(meeting);
   const client = showClient ? meeting.client : null;
   const fullTitle = meeting.title.trim() || listTitle;
-  const busy = actions.busyIds.has(meeting.id);
+  const status = rowStatusLabel(actions.busyIds.has(meeting.id), autopilotRunning);
 
   return (
     <li>
@@ -184,13 +197,15 @@ const ConversationRow = React.memo(function ConversationRow({
               aria-current={active ? 'page' : undefined}
               onClick={() => onOpen(meeting)}
               title={fullTitle}
-              aria-label={[fullTitle, detail].filter(Boolean).join(', ')}
+              aria-label={[fullTitle, detail, snippet ? null : peopleLine, status].filter(Boolean).join(', ')}
               className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left"
             >
               <span className="flex items-center gap-1.5">
                 <span className={`truncate text-[13px] leading-5 ${active ? 'font-medium' : ''}`}>{listTitle}</span>
-                {busy && (
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" aria-label="Gerando título" />
+                {status && (
+                  <span title={status} className="shrink-0">
+                    <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-hidden="true" />
+                  </span>
                 )}
                 {meeting.pinned && (
                   <span title="Fixada" className="shrink-0 text-muted-foreground/80">
@@ -219,6 +234,9 @@ const ConversationRow = React.memo(function ConversationRow({
                 <span className="mt-1 line-clamp-2 block rounded-md bg-warning-soft px-1.5 py-1 text-xs text-foreground">
                   <span className="font-medium text-warning">Trecho:</span> {snippet}
                 </span>
+              )}
+              {!snippet && peopleLine && (
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground">{peopleLine}</span>
               )}
             </button>
             <DropdownMenu>

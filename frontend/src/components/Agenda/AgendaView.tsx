@@ -2,12 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { invoke } from '@tauri-apps/api/core';
-import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { TopBar } from '@/components/Shell/TopBar';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
-import { Input } from '@/components/ui/input';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -17,11 +15,11 @@ import {
 } from '@/components/ui/context-menu';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { MeetingMenuItems, useMeetingActions, type MeetingActions } from '@/components/Organize/MeetingActions';
-import type { MeetingOrg } from '@/lib/organize';
+import { meetingListCategory, meetingListTitle, type MeetingOrg } from '@/lib/organize';
 import {
   groupByDay,
   hourRange,
-  matchesAgendaQuery,
+  lastItemBefore,
   placeInLanes,
   toAgendaItems,
   type AgendaItem,
@@ -30,29 +28,21 @@ import {
   addDays,
   formatDuration,
   fromDayKey,
-  onWorkspaceEvents,
-  participantsIndex,
   startOfWeek,
   toDayKey,
   weekDays,
 } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
 
-type AgendaMode = 'day' | 'week' | 'timeline';
+type AgendaMode = 'day' | 'week';
 
 const MODES: Array<{ value: AgendaMode; label: string }> = [
   { value: 'day', label: 'Dia' },
   { value: 'week', label: 'Semana' },
-  { value: 'timeline', label: 'Linha do tempo' },
 ];
 
 const MODE_KEY = 'meetily.agenda.mode';
 const HOUR_HEIGHT = 52;
-
-interface TranscriptHit {
-  id: string;
-  matchContext?: string;
-}
 
 function timeOf(date: Date): string {
   return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -110,7 +100,10 @@ function MeetingBlock({ item, onOpen, short, menu }: {
   menu: MeetingMenuProps;
 }) {
   const { meeting } = item;
-  const detail = [timeOf(item.start), formatDuration(meeting.durationSeconds), meeting.client].filter(Boolean).join(' · ');
+  const title = meetingListTitle(meeting);
+  const detail = [timeOf(item.start), formatDuration(meeting.durationSeconds), meeting.client ?? meetingListCategory(meeting)]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <MeetingContextMenu meeting={meeting} {...menu}>
       <button
@@ -125,11 +118,11 @@ function MeetingBlock({ item, onOpen, short, menu }: {
         {short ? (
           <>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
-            <span className="truncate text-[11px] font-medium">{meeting.title}</span>
+            <span className="truncate text-[11px] font-medium">{title}</span>
           </>
         ) : (
           <>
-            <span className="truncate text-xs font-medium leading-tight">{meeting.title}</span>
+            <span className="truncate text-xs font-medium leading-tight">{title}</span>
             <span className="truncate text-[11px] leading-tight text-muted-foreground">{detail}</span>
           </>
         )}
@@ -235,90 +228,6 @@ function HourGrid({ days, byDay, onOpen, onPickDay, menu }: {
   );
 }
 
-/* ---------- Lista (linha do tempo e resultados da busca) ---------- */
-
-function MeetingLine({ item, people, snippet, onOpen, menu }: {
-  item: AgendaItem;
-  people: string[];
-  snippet?: string;
-  onOpen: (meeting: MeetingOrg) => void;
-  menu: MeetingMenuProps;
-}) {
-  const { meeting } = item;
-  const meta = [formatDuration(meeting.durationSeconds), meeting.client, meeting.project, meeting.category].filter(Boolean);
-  return (
-    <li className="relative pl-6">
-      <span aria-hidden className="absolute left-[5px] top-3.5 h-2 w-2 rounded-full bg-primary ring-4 ring-background" />
-      <MeetingContextMenu meeting={meeting} {...menu}>
-        <button
-          type="button"
-          onClick={() => onOpen(meeting)}
-          className="w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <div className="flex items-baseline gap-2">
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{timeOf(item.start)}</span>
-            <span className="min-w-0 truncate text-sm font-medium">{meeting.title}</span>
-          </div>
-          {meta.length > 0 && <p className="mt-0.5 truncate text-xs text-muted-foreground">{meta.join(' · ')}</p>}
-          {people.length > 0 && (
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">Com {people.slice(0, 6).join(', ')}{people.length > 6 ? ` e mais ${people.length - 6}` : ''}</p>
-          )}
-          {snippet && <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">“{snippet.trim()}”</p>}
-        </button>
-      </MeetingContextMenu>
-    </li>
-  );
-}
-
-function DayList({ items, people, snippets, onOpen, empty, menu }: {
-  items: AgendaItem[];
-  people: Record<string, string[]>;
-  snippets?: Map<string, string | undefined>;
-  onOpen: (meeting: MeetingOrg) => void;
-  empty: string;
-  menu: MeetingMenuProps;
-}) {
-  const days = useMemo(() => {
-    const grouped = groupByDay(items);
-    return [...grouped.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  }, [items]);
-
-  if (days.length === 0) {
-    return <p className="px-6 py-12 text-center text-sm text-muted-foreground">{empty}</p>;
-  }
-
-  const todayKey = toDayKey(new Date());
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
-      <div className="mx-auto w-full max-w-[760px] px-6 py-5">
-        {days.map(([key, list]) => (
-          <section key={key} className="mb-6 last:mb-0">
-            <h2 className="mb-1 flex items-baseline gap-2 text-sm font-medium">
-              {key === todayKey ? 'Hoje' : longDay(fromDayKey(key))}
-              <span className="text-xs font-normal text-muted-foreground">
-                {fromDayKey(key).getFullYear() !== new Date().getFullYear() ? `${fromDayKey(key).getFullYear()} · ` : ''}
-                {list.length === 1 ? '1 reunião' : `${list.length} reuniões`}
-              </span>
-            </h2>
-            <ul className="relative space-y-0.5 before:absolute before:bottom-3 before:left-[8px] before:top-3 before:w-px before:bg-border">
-              {[...list].reverse().map((item) => (
-                <MeetingLine
-                  key={item.meeting.id}
-                  item={item}
-                  people={people[item.meeting.id] ?? []}
-                  snippet={snippets?.get(item.meeting.id)}
-                  onOpen={onOpen}
-                  menu={menu}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /* ---------- Tela ---------- */
 
 export function AgendaView() {
@@ -328,12 +237,6 @@ export function AgendaView() {
   const menu: MeetingMenuProps = { actions: meetingActions, organizeAvailable };
   const [mode, setMode] = useState<AgendaMode>('week');
   const [cursor, setCursor] = useState(() => new Date());
-  const [query, setQuery] = useState('');
-  const [people, setPeople] = useState<Record<string, string[]>>({});
-  const [hits, setHits] = useState<TranscriptHit[]>([]);
-  const [searching, setSearching] = useState(false);
-  const searchSeq = useRef(0);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -353,57 +256,8 @@ export function AgendaView() {
     }
   };
 
-  useEffect(() => {
-    const load = () => participantsIndex().then(setPeople);
-    load();
-    return onWorkspaceEvents(['participants-updated'], load);
-  }, []);
-
-  // Busca dentro das transcrições, com atraso para não disparar a cada tecla.
-  const trimmed = query.trim();
-  useEffect(() => {
-    const id = ++searchSeq.current;
-    if (trimmed.length < 2) {
-      setHits([]);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await invoke<TranscriptHit[]>('api_search_transcripts', { query: trimmed });
-        if (id === searchSeq.current) setHits(results ?? []);
-      } catch {
-        if (id === searchSeq.current) setHits([]);
-      } finally {
-        if (id === searchSeq.current) setSearching(false);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [trimmed]);
-
-  // "/" leva o foco para a busca.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (event.key === '/' && !typing) {
-        event.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   const items = useMemo(() => toAgendaItems(organizedMeetings), [organizedMeetings]);
   const byDay = useMemo(() => groupByDay(items), [items]);
-
-  const snippets = useMemo(() => new Map(hits.map((hit) => [hit.id, hit.matchContext])), [hits]);
-  const results = useMemo(() => {
-    if (!trimmed) return [];
-    return items.filter((item) => snippets.has(item.meeting.id) || matchesAgendaQuery(item.meeting, people[item.meeting.id] ?? [], trimmed));
-  }, [items, people, snippets, trimmed]);
 
   const openMeeting = useCallback((meeting: MeetingOrg) => {
     setCurrentMeeting({ id: meeting.id, title: meeting.title });
@@ -416,6 +270,11 @@ export function AgendaView() {
     ? toDayKey(cursor) === toDayKey(new Date())
     : toDayKey(startOfWeek(cursor)) === toDayKey(startOfWeek(new Date()));
   const periodCount = days.reduce((total, day) => total + (byDay.get(toDayKey(day))?.length ?? 0), 0);
+  // Período vazio com reuniões gravadas: explica e leva à última antes dele.
+  const periodEmpty = items.length > 0 && periodCount === 0;
+  const lastBefore = periodEmpty
+    ? lastItemBefore(items, mode === 'day' ? fromDayKey(toDayKey(cursor)) : startOfWeek(cursor))
+    : null;
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-background">
@@ -443,32 +302,7 @@ export function AgendaView() {
       />
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
-            placeholder="Buscar por título, cliente, pessoa ou algo que foi dito"
-            aria-label="Buscar reuniões"
-            className="pl-8 pr-8"
-          />
-          {searching ? (
-            <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-          ) : query ? (
-            <button
-              type="button"
-              aria-label="Limpar busca"
-              onClick={() => setQuery('')}
-              className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
-        </div>
-        {!trimmed && mode !== 'timeline' && (
-          <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1">
             <Button variant="outline" size="sm" disabled={isCurrent} onClick={() => setCursor(new Date())}>Hoje</Button>
             <IconButton label={mode === 'day' ? 'Dia anterior' : 'Semana anterior'} onClick={() => setCursor(addDays(cursor, -step))}>
               <ChevronLeft />
@@ -477,16 +311,12 @@ export function AgendaView() {
               <ChevronRight />
             </IconButton>
             <span className="ml-1 text-sm font-medium" aria-live="polite">{rangeLabel(mode, cursor)}</span>
-            <span className="ml-2 text-xs text-muted-foreground">
-              {periodCount === 0 ? 'sem reuniões' : periodCount === 1 ? '1 reunião' : `${periodCount} reuniões`}
-            </span>
-          </div>
-        )}
-        {trimmed && (
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {results.length === 1 ? '1 reunião encontrada' : `${results.length} reuniões encontradas`}
-          </span>
-        )}
+            {!periodEmpty && (
+              <span className="ml-2 text-xs text-muted-foreground">
+                {periodCount === 0 ? 'sem reuniões' : periodCount === 1 ? '1 reunião' : `${periodCount} reuniões`}
+              </span>
+            )}
+        </div>
       </div>
 
       {isLoadingMeetings && items.length === 0 ? (
@@ -499,17 +329,18 @@ export function AgendaView() {
           <p className="text-sm font-medium">Nenhuma reunião gravada ainda</p>
           <p className="max-w-sm text-[13px] text-muted-foreground">As reuniões aparecem aqui, no dia e na hora em que foram gravadas.</p>
         </div>
-      ) : trimmed ? (
-        <DayList
-          items={results}
-          people={people}
-          snippets={snippets}
-          onOpen={openMeeting}
-          empty={searching ? 'Buscando…' : `Nada encontrado para “${trimmed}”.`}
-          menu={menu}
-        />
-      ) : mode === 'timeline' ? (
-        <DayList items={items} people={people} onOpen={openMeeting} empty="Nenhuma reunião." menu={menu} />
+      ) : periodEmpty ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <CalendarDays className="h-8 w-8 text-muted-foreground" />
+          <p className="text-sm font-medium">
+            {mode === 'day' ? 'Nenhuma reunião gravada neste dia.' : 'Nenhuma reunião gravada nesta semana.'}
+          </p>
+          {lastBefore && (
+            <Button variant="outline" size="sm" onClick={() => setCursor(lastBefore.start)}>
+              Ir para a última reunião
+            </Button>
+          )}
+        </div>
       ) : (
         <HourGrid
           days={days}

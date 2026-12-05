@@ -17,8 +17,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::state::AppState;
 
 use super::model::{
-    AutopilotSettings, Wanted, STATE_DONE, STATE_FAILED, STATE_OFF, STATE_SKIPPED, STATUS_DONE, STATUS_FAILED,
-    STATUS_PARTIAL, STATUS_SKIPPED, STEP_EMAIL, STEP_SUMMARY, STEP_TASKS, STEP_TITLE_TAGS,
+    AutopilotSettings, Wanted, STATE_DONE, STATE_FAILED, STATE_OFF, STATE_RUNNING, STATE_SKIPPED, STATUS_DONE,
+    STATUS_FAILED, STATUS_PARTIAL, STATUS_SKIPPED, STEP_EMAIL, STEP_RUN, STEP_SUMMARY, STEP_TASKS, STEP_TITLE_TAGS,
 };
 use super::parse::parse_extraction;
 use super::plan::{plan_target, Configured, LocalChoice, Plan};
@@ -166,6 +166,7 @@ pub(super) async fn pipeline<E: Engine>(
         "Não foi possível acessar o banco de dados.".to_string()
     };
     store::begin_run(pool, meeting_id).await.map_err(db)?;
+    engine.progress(meeting_id, STEP_RUN, STATE_RUNNING);
     let mut steps = initial_steps(settings);
 
     let transcript = store::transcript_text(pool, meeting_id).await.map_err(db)?;
@@ -475,15 +476,38 @@ async fn run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bool) -> 
         // The transcript is saved while the stop flow is still finishing.
         tokio::time::sleep(AUTO_START_DELAY).await;
     }
-    wait_for_recording_end().await?;
+    // From here on the meeting is listed as running (list_running_autopilot), so
+    // every exit before the pipeline must say it finished, or its row keeps spinning.
+    let finished_early = || {
+        let _ = app.emit(EVENT_FINISHED, json!({ "meetingId": meeting_id, "status": STATUS_SKIPPED }));
+    };
+    if let Err(error) = wait_for_recording_end().await {
+        finished_early();
+        return Err(error);
+    }
     let _turn = RUN_LOCK.lock().await;
     // The user may have turned it off, or deleted the meeting, while waiting.
-    let settings = store::load_settings(&pool).await.map_err(|e| e.to_string())?;
+    let settings = match store::load_settings(&pool).await {
+        Ok(settings) => settings,
+        Err(error) => {
+            finished_early();
+            return Err(error.to_string());
+        }
+    };
     if (!settings.enabled && !forced) || !settings.any_step() {
+        finished_early();
         return Ok(());
     }
-    if !store::meeting_exists(&pool, meeting_id).await.map_err(|e| e.to_string())? {
-        return Ok(());
+    match store::meeting_exists(&pool, meeting_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            finished_early();
+            return Ok(());
+        }
+        Err(error) => {
+            finished_early();
+            return Err(error.to_string());
+        }
     }
 
     let configured = load_configured(&pool).await;
@@ -530,6 +554,16 @@ pub(super) fn spawn<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bo
 
 pub(super) fn is_running(meeting_id: &str) -> bool {
     RUNNING.lock().map(|running| running.contains(meeting_id)).unwrap_or(false)
+}
+
+/// Meetings with a run in progress or waiting its turn, sorted.
+pub(super) fn running_ids() -> Vec<String> {
+    let Ok(running) = RUNNING.lock() else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = running.iter().cloned().collect();
+    ids.sort();
+    ids
 }
 
 #[cfg(test)]
@@ -645,7 +679,17 @@ mod tests {
         let tags: String = sqlx::query_scalar("SELECT tags FROM meetings WHERE id = 'm1'").fetch_one(&pool).await.unwrap();
         assert_eq!(tags, "[\"plano\"]");
         let events = engine.events.lock().unwrap();
+        assert_eq!(events.first(), Some(&(STEP_RUN.to_string(), STATE_RUNNING.to_string())));
         assert!(events.iter().any(|(step, state)| step == STEP_SUMMARY && state == STATE_DONE));
+    }
+
+    #[test]
+    fn running_ids_follow_the_guard() {
+        let id = "meeting-running-ids-test";
+        let guard = RunningGuard::acquire(id).expect("free");
+        assert!(running_ids().iter().any(|running| running == id));
+        drop(guard);
+        assert!(!running_ids().iter().any(|running| running == id));
     }
 
     #[tokio::test]

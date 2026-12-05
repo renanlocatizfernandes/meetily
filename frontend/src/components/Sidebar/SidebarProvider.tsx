@@ -13,6 +13,8 @@ import {
   type GroupBy,
   type MeetingOrg,
 } from '@/lib/organize';
+import { listenAutopilotEvents, listRunningAutopilot } from '@/lib/autopilot';
+import { onWorkspaceEvents, participantsIndex } from '@/lib/workspace';
 
 const COLLAPSED_STORAGE_KEY = 'meetily.sidebar.collapsed';
 const GROUP_BY_STORAGE_KEY = 'meetily.sidebar.groupBy';
@@ -97,7 +99,10 @@ interface SidebarContextType {
   upsertOrganizedMeeting: (meeting: MeetingOrg) => void;
   groupBy: GroupBy;
   setGroupBy: (groupBy: GroupBy) => void;
-
+  /** Reuniões com o piloto automático trabalhando agora. */
+  autopilotRunning: ReadonlySet<string>;
+  /** Participantes por reunião, para a busca achar pelo nome de quem participou. */
+  participants: Record<string, string[]>;
 }
 
 const SidebarContext = createContext<SidebarContextType | null>(null);
@@ -421,6 +426,55 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
 
 
+  // Participantes por reunião (a busca da barra lateral também acha por eles).
+  const [participants, setParticipants] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    const load = () =>
+      participantsIndex()
+        .then(setParticipants)
+        .catch(() => undefined);
+    load();
+    return onWorkspaceEvents(['participants-updated'], load);
+  }, []);
+
+  // Reuniões com o piloto trabalhando: a lista do Rust ao abrir, depois os eventos.
+  const [autopilotRunning, setAutopilotRunning] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    // Reuniões que já tiveram evento: o evento é mais novo que a lista e vale mais.
+    const seen = new Set<string>();
+    const update = (meetingId: string, running: boolean) => {
+      seen.add(meetingId);
+      setAutopilotRunning((current) => {
+        if (current.has(meetingId) === running) return current;
+        const next = new Set(current);
+        if (running) next.add(meetingId);
+        else next.delete(meetingId);
+        return next;
+      });
+    };
+    // Ouve antes de pedir a lista, para não perder um fim que chegue no meio.
+    listenAutopilotEvents({
+      onProgress: (event) => update(event.meetingId, true),
+      onFinished: (event) => update(event.meetingId, false),
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .then(() => (active ? listRunningAutopilot() : []))
+      .then((ids) => {
+        const fresh = ids.filter((id) => !seen.has(id));
+        if (active && fresh.length > 0) setAutopilotRunning((current) => new Set([...current, ...fresh]));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   return (
     <SidebarContext.Provider value={{
       currentMeeting,
@@ -451,7 +505,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       upsertOrganizedMeeting,
       groupBy,
       setGroupBy,
-
+      autopilotRunning,
+      participants,
     }}>
       {children}
     </SidebarContext.Provider>

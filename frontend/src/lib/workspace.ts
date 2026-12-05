@@ -447,6 +447,22 @@ export function describeVoices(segments: ConversationSegment[], turns: Conversat
   };
 }
 
+/**
+ * O aviso acima da Conversa: só o que a pessoa precisa saber ou pode resolver,
+ * em no máximo duas frases curtas.
+ */
+export function voiceNotes(voices: ConversationVoices): string[] {
+  if (!voices.hasVoices) return ['As vozes desta reunião não foram separadas.'];
+  const notes: string[] = [];
+  if (!voices.hasMine) notes.push('O microfone não gravou nenhuma fala nesta reunião.');
+  if (voices.hasUncertain) {
+    notes.push('“Participante ?” é uma voz não identificada. Clique no nome para dizer quem é.');
+  } else if (voices.hasGuessedVoices) {
+    notes.push('Clique num nome para dizer quem é.');
+  }
+  return notes;
+}
+
 /** Nomes dos participantes de cada reunião (para a busca). */
 export const participantsIndex = () =>
   read<Record<string, string[]>>('participants_index', undefined, {});

@@ -4,11 +4,14 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_TEMPLATE: &str = "standard_meeting";
 
+/// Sent once a run really starts (after any wait), so lists can show it working.
+pub const STEP_RUN: &str = "run";
 pub const STEP_SUMMARY: &str = "summary";
 pub const STEP_TASKS: &str = "tasks";
 pub const STEP_TITLE_TAGS: &str = "title_tags";
 pub const STEP_EMAIL: &str = "email";
 
+pub const STATE_RUNNING: &str = "running";
 pub const STATE_DONE: &str = "done";
 pub const STATE_FAILED: &str = "failed";
 pub const STATE_SKIPPED: &str = "skipped";
