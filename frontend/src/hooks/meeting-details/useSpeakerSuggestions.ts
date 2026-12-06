@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 
 export interface SpeakerNameSuggestion {
@@ -7,6 +7,17 @@ export interface SpeakerNameSuggestion {
   name: string;
   confidence: number;
   reason: string;
+  /** As palavras que entregaram o nome, encurtadas; vazio quando a sugestão vem por eliminação. */
+  excerpt?: string;
+}
+
+/** Nome sugerido de cada voz, para o seletor de nomes oferecer primeiro. */
+export function suggestedNameByVoice(suggestions: readonly SpeakerNameSuggestion[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const item of suggestions) {
+    if (!(item.speaker_key in map)) map[item.speaker_key] = item.name;
+  }
+  return map;
 }
 
 /** Drops suggestions the person already dismissed in this session. */
@@ -69,8 +80,11 @@ export function useSpeakerSuggestions(
     [rename],
   );
 
+  // Lista estável entre renderizações: o seletor de nomes depende dela.
+  const visible = useMemo(() => visibleSuggestions(suggestions, dismissed), [suggestions, dismissed]);
+
   return {
-    suggestions: visibleSuggestions(suggestions, dismissed),
+    suggestions: visible,
     confirm,
     dismiss,
     dismissAll,

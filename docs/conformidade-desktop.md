@@ -4,6 +4,18 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 6/dez/2026: identificação das pessoas, ao vivo e depois
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Nome de uma voz (§9, §16) | O nome de quem fala, na gravação ao vivo e na aba Transcrição, abre o mesmo seletor da Conversa em vez de `window.prompt`: um popover com campo rotulado, foco no campo quando não há opções e fechamento com Esc. | `Speakers/SpeakerNamePicker.tsx`, `VirtualizedTranscriptView.tsx`, `MeetingDetails/ConversationView.tsx` |
+| Nomes oferecidos | O seletor oferece primeiro a sugestão daquela voz ("Sugerido"), depois os participantes, as vozes salvas e, por último, nomes que já são de outra voz ("Já é outra voz: junta as duas"). Sem repetir nomes e sem rótulos padrão. | `lib/speakerChoices.ts`, comando `list_voice_profile_names` |
+| Sugestão durante a gravação | A cada 25 s, com falas novas da chamada, o que foi dito procura apresentações, agradecimentos e passagens de palavra; uma linha no topo da transcrição ao vivo mostra "Pessoa 2 pode ser Carla", com Confirmar e Dispensar (região `aria-live="polite"`). Nada é renomeado sem o clique. | `useLiveSpeakerSuggestions.ts`, `lib/liveSpeakerSuggestions.ts`, `Speakers/LiveSpeakerSuggestion.tsx`, comando `api_suggest_speaker_names_live` |
+| Pistas da fala | Nova pista "passo a palavra para a Carla" / "Bruno, com você": vale para quem fala em seguida. Cada sugestão traz o trecho que entregou o nome, mostrado só no computador e nunca registrado em log. | `speakers/suggest.rs` |
+| Participantes | Depois da reunião, um primeiro nome ouvido que é de um só participante vira o nome completo, com mais confiança; quando sobram uma voz frequente sem nome e um participante sem voz, eles são sugeridos um para o outro. O seu nome nas Configurações nunca entra nessa conta. | `speakers/suggest.rs` (`with_participants`) |
+
+Nenhum comando nem atalho de menu mudou.
+
 ## Rodada de 5/dez/2026: piloto automático na aba Resumo e tema nas Configurações (versão 1.7.0)
 
 | Área | Mudança | Onde |

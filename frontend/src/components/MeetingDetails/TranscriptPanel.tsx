@@ -1,7 +1,7 @@
 "use client";
 
 import { Transcript, TranscriptSegmentData } from '@/types';
-import { VirtualizedTranscriptView, type TranscriptFindState } from '@/components/VirtualizedTranscriptView';
+import { VirtualizedTranscriptView, type SpeakerNameSources, type TranscriptFindState } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { useMemo } from 'react';
 
@@ -27,6 +27,8 @@ interface TranscriptPanelProps {
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
   onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+  /** Nomes oferecidos ao dizer quem é uma voz. */
+  speakerNameSources?: SpeakerNameSources;
 
   /** Busca dentro da reunião: ocorrências, a atual e o pedido de rolagem. */
   find?: TranscriptFindState;
@@ -49,6 +51,7 @@ export function TranscriptPanel({
   meetingFolderPath,
   onRefetchTranscripts,
   onRenameSpeaker,
+  speakerNameSources,
   find,
 }: TranscriptPanelProps) {
   // Convert transcripts to segments if pagination is not used but we want virtualization
@@ -102,6 +105,7 @@ export function TranscriptPanel({
           loadedCount={loadedCount}
           onLoadMore={onLoadMore}
           onRenameSpeaker={onRenameSpeaker}
+          speakerNameSources={speakerNameSources}
           find={find}
         />
       </div>
