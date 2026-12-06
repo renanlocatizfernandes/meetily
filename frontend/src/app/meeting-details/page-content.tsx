@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -17,7 +17,8 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
 import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGeneration';
 import { useTemplates } from '@/hooks/meeting-details/useTemplates';
-import { useSpeakerSuggestions } from '@/hooks/meeting-details/useSpeakerSuggestions';
+import { suggestedNameByVoice, useSpeakerSuggestions } from '@/hooks/meeting-details/useSpeakerSuggestions';
+import { listParticipants, listSavedVoiceNames, onWorkspaceEvents } from '@/lib/workspace';
 import { SpeakerSuggestions } from '@/components/MeetingDetails/SpeakerSuggestions';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
@@ -133,6 +134,24 @@ export default function PageContent({
     setSpeakersVersion((value) => value + 1);
   };
   const speakerSuggestions = useSpeakerSuggestions(meeting.id, meetingData.transcripts.length, renameSpeaker, speakersVersion);
+
+  // Nomes oferecidos ao dizer quem é uma voz: a sugestão da voz, os
+  // participantes da reunião e as vozes salvas (que crescem a cada confirmação).
+  const [meetingPeople, setMeetingPeople] = useState<string[]>([]);
+  const [savedVoiceNames, setSavedVoiceNames] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () => listParticipants(meeting.id).then((list) => setMeetingPeople(list.map((person) => person.name)));
+    void load();
+    return onWorkspaceEvents(['participants-updated'], load);
+  }, [meeting.id]);
+  useEffect(() => {
+    void listSavedVoiceNames().then(setSavedVoiceNames);
+  }, [speakersVersion]);
+  const suggestedNames = useMemo(() => suggestedNameByVoice(speakerSuggestions.suggestions), [speakerSuggestions.suggestions]);
+  const speakerNameSources = useMemo(
+    () => ({ participants: meetingPeople, savedVoices: savedVoiceNames, suggestions: suggestedNames }),
+    [meetingPeople, savedVoiceNames, suggestedNames],
+  );
 
   // Reuniões salvas até a 1.5.0 perderam quem falou no banco, mas a pasta da
   // gravação guardou: ao abrir, as vozes voltam de lá (uma vez; depois não faz nada).
@@ -373,7 +392,7 @@ export default function PageContent({
           activeTab={activeTab}
           onTabChange={changeTab}
           summaryBusy={summaryBusy || autopilotRunning}
-          chat={<ConversationView meetingId={meeting.id} refreshKey={speakersVersion + (totalCount ?? meetingData.transcripts.length)} />}
+          chat={<ConversationView meetingId={meeting.id} refreshKey={speakersVersion + (totalCount ?? meetingData.transcripts.length)} suggestedNames={suggestedNames} />}
           transcript={
             <TranscriptPanel
               transcripts={meetingData.transcripts}
@@ -392,6 +411,7 @@ export default function PageContent({
               meetingFolderPath={meeting.folder_path}
               onRefetchTranscripts={onRefetchTranscripts}
               onRenameSpeaker={renameSpeaker}
+              speakerNameSources={speakerNameSources}
               find={documentFind.transcriptFind}
             />
           }

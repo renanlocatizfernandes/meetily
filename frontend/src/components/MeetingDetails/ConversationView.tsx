@@ -4,9 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Info, Loader2, MessagesSquare, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { foldText } from '@/lib/agenda';
 import { errorText } from '@/lib/tauriSafe';
 import {
@@ -15,6 +13,7 @@ import {
   formatClock,
   getWorkspaceSettings,
   listParticipants,
+  listSavedVoiceNames,
   onWorkspaceEvents,
   renameSpeaker,
   type ConversationSegment,
@@ -24,6 +23,8 @@ import {
   voiceNotes,
 } from '@/lib/workspace';
 import { assignSpeakerColors, speakerColorStyle } from '@/lib/speakerColors';
+import { namesOfOtherVoices, speakerChoices, type SpeakerChoice } from '@/lib/speakerChoices';
+import { SpeakerNamePicker } from '@/components/Speakers/SpeakerNamePicker';
 import { cn } from '@/lib/utils';
 
 interface RawTranscript {
@@ -60,78 +61,36 @@ async function loadAllSegments(meetingId: string): Promise<ConversationSegment[]
     .sort((a, b) => a.timestamp - b.timestamp);
 }
 
-/** Quem é esta voz: escolhe um participante ou digita um nome. */
-function SpeakerPicker({ turn, color, participants, onRename }: {
+/** Quem é esta voz: escolhe um dos nomes oferecidos ou digita outro. */
+function SpeakerPicker({ turn, color, choices, onRename }: {
   turn: ConversationTurn;
   color?: number;
-  participants: Participant[];
+  choices: SpeakerChoice[];
   onRename: (speakerKey: string, name: string) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-
-  const apply = async (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    setOpen(false);
-    setName('');
-    await onRename(turn.speakerKey, trimmed);
-  };
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          title={turn.uncertain ? 'Voz não identificada: dizer quem é' : 'Dizer quem é esta voz'}
-          aria-label={`${turn.speaker}${turn.uncertain ? ', voz não identificada' : ''}. Dizer quem é esta voz`}
-          className={cn(
-            'text-xs font-semibold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
-            turn.mine && 'text-primary',
-            turn.uncertain && 'font-medium italic text-muted-foreground',
-          )}
-          style={turn.mine || turn.uncertain ? undefined : speakerColorStyle(color)}
-        >
-          {turn.speaker}
-          {turn.uncertain && <span className="not-italic" aria-hidden="true"> ?</span>}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3">
-        <p className="text-xs text-muted-foreground">Quem é esta voz? Vale para a reunião inteira.</p>
-        {participants.length > 0 && (
-          <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto">
-            {participants.map((person) => (
-              <li key={person.id}>
-                <button
-                  type="button"
-                  onClick={() => apply(person.name)}
-                  className="w-full truncate rounded-md px-2 py-1 text-left text-sm hover:bg-accent"
-                >
-                  {person.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <form
-          className="mt-2 flex gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void apply(name);
-          }}
-        >
-          <Input className="h-8" placeholder="Outro nome" value={name} onChange={(event) => setName(event.target.value)} aria-label="Nome da pessoa" />
-          <Button type="submit" size="sm" disabled={!name.trim()}>OK</Button>
-        </form>
-      </PopoverContent>
-    </Popover>
+    <SpeakerNamePicker
+      choices={choices}
+      onPick={(name) => onRename(turn.speakerKey, name)}
+      title={turn.uncertain ? 'Voz não identificada: dizer quem é' : 'Dizer quem é esta voz'}
+      ariaLabel={`${turn.speaker}${turn.uncertain ? ', voz não identificada' : ''}. Dizer quem é esta voz`}
+      triggerClassName={cn(
+        'text-xs font-semibold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
+        turn.mine && 'text-primary',
+        turn.uncertain && 'font-medium italic text-muted-foreground',
+      )}
+      triggerStyle={turn.mine || turn.uncertain ? undefined : speakerColorStyle(color)}
+    >
+      {turn.speaker}
+      {turn.uncertain && <span className="not-italic" aria-hidden="true"> ?</span>}
+    </SpeakerNamePicker>
   );
 }
 
-function Bubble({ turn, color, participants, onRename }: {
+function Bubble({ turn, color, choices, onRename }: {
   turn: ConversationTurn;
   color?: number;
-  participants: Participant[];
+  choices: SpeakerChoice[];
   onRename: (speakerKey: string, name: string) => Promise<void>;
 }) {
   return (
@@ -145,7 +104,7 @@ function Bubble({ turn, color, participants, onRename }: {
         style={!turn.mine && !turn.uncertain && color ? { borderLeftColor: `hsl(var(--speaker-${color}))` } : undefined}
       >
         {/* No microfone também: uma segunda pessoa na sala pode ganhar nome próprio. */}
-        <SpeakerPicker turn={turn} color={color} participants={participants} onRename={onRename} />
+        <SpeakerPicker turn={turn} color={color} choices={choices} onRename={onRename} />
         <div className="mt-0.5 space-y-1 text-sm leading-relaxed">
           {turn.lines.map((line, index) => (
             <p key={index}>{line}</p>
@@ -163,9 +122,15 @@ function peopleLabel(voices: ConversationVoices): string {
 }
 
 /** A reunião como uma conversa de mensagens: um balão por fala, com o nome de quem falou. */
-export function ConversationView({ meetingId, refreshKey }: { meetingId: string; refreshKey?: number }) {
+export function ConversationView({ meetingId, refreshKey, suggestedNames }: {
+  meetingId: string;
+  refreshKey?: number;
+  /** Nome sugerido para cada voz (chave da voz → nome), ainda não confirmado. */
+  suggestedNames?: Readonly<Record<string, string>>;
+}) {
   const [segments, setSegments] = useState<ConversationSegment[] | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [savedVoices, setSavedVoices] = useState<string[]>([]);
   const [myName, setMyName] = useState('Você');
   const [query, setQuery] = useState('');
 
@@ -190,6 +155,11 @@ export function ConversationView({ meetingId, refreshKey }: { meetingId: string;
     return onWorkspaceEvents(['participants-updated'], load);
   }, [meetingId]);
 
+  // Um nome confirmado vira voz salva: relê junto com a conversa.
+  useEffect(() => {
+    void listSavedVoiceNames().then(setSavedVoices);
+  }, [refreshKey]);
+
   const rename = useCallback(async (speakerKey: string, name: string) => {
     try {
       await renameSpeaker(meetingId, speakerKey, name);
@@ -200,6 +170,22 @@ export function ConversationView({ meetingId, refreshKey }: { meetingId: string;
   }, [meetingId, reload]);
 
   const turns = useMemo(() => buildTurns(segments ?? [], myName), [segments, myName]);
+  // Os nomes oferecidos para cada voz, calculados uma vez por voz e não por balão.
+  const choicesByVoice = useMemo(() => {
+    const names = participants.map((person) => person.name);
+    const map = new Map<string, SpeakerChoice[]>();
+    for (const turn of turns) {
+      if (map.has(turn.speakerKey)) continue;
+      map.set(turn.speakerKey, speakerChoices({
+        currentName: turn.speaker,
+        suggestion: suggestedNames?.[turn.speakerKey],
+        participants: names,
+        savedVoices,
+        takenByOthers: namesOfOtherVoices(segments ?? [], turn.speakerKey),
+      }));
+    }
+    return map;
+  }, [turns, participants, savedVoices, suggestedNames, segments]);
   // Cor por pessoa: só quem foi identificado (você usa a cor de destaque).
   const colors = useMemo(
     () => assignSpeakerColors(turns.filter((turn) => !turn.mine && !turn.uncertain).map((turn) => turn.speaker)),
@@ -267,7 +253,7 @@ export function ConversationView({ meetingId, refreshKey }: { meetingId: string;
         ) : (
           <ul className="mx-auto max-w-[900px] space-y-2 px-3 py-4" style={{ contentVisibility: 'auto' }}>
             {shown.map((turn) => (
-              <Bubble key={turn.id} turn={turn} color={colors.get(turn.speaker)} participants={participants} onRename={rename} />
+              <Bubble key={turn.id} turn={turn} color={colors.get(turn.speaker)} choices={choicesByVoice.get(turn.speakerKey) ?? []} onRename={rename} />
             ))}
           </ul>
         )}

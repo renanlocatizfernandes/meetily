@@ -155,6 +155,32 @@ async fn read_voice_profiles(pool: &sqlx::SqlitePool) -> Result<Vec<VoiceProfile
     Ok(profiles)
 }
 
+/// Names in the saved voices list, most recently updated first.
+const VOICE_NAME_LIMIT: i64 = 40;
+
+/// Names of the saved voices, offered when naming a voice. Empty when the
+/// person switched saved voices off.
+#[tauri::command]
+pub async fn list_voice_profile_names(app: tauri::AppHandle<tauri::Wry>) -> Result<Vec<String>, String> {
+    let Some(state) = app.try_state::<crate::state::AppState>() else {
+        return Ok(Vec::new());
+    };
+    let pool = state.db_manager.pool();
+    if !voice_profiles_enabled(pool).await {
+        return Ok(Vec::new());
+    }
+    voice_profile_names(pool)
+        .await
+        .map_err(|_| "Não foi possível ler as vozes salvas.".to_string())
+}
+
+async fn voice_profile_names(pool: &sqlx::SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT name FROM voice_profiles ORDER BY updated_at DESC, name LIMIT ?")
+        .bind(VOICE_NAME_LIMIT)
+        .fetch_all(pool)
+        .await
+}
+
 pub async fn load_voice_profiles(pool: &sqlx::SqlitePool) {
     if !voice_profiles_enabled(pool).await {
         set_profiles(Vec::new());
@@ -179,6 +205,28 @@ mod tests {
         let text = embed::to_stored(&merged).unwrap();
         let read = embed::parse_stored(&text);
         assert!(read.contains(&old_neural) && read.contains(&new_spectrum));
+    }
+
+    #[tokio::test]
+    async fn saved_voice_names_come_newest_first() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE voice_profiles (name TEXT PRIMARY KEY NOT NULL, embedding TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (name, updated) in [("Ana Lima", "2026-11-01T10:00:00+00:00"), ("Bruno Reis", "2026-12-01T10:00:00+00:00")] {
+            sqlx::query("INSERT INTO voice_profiles VALUES (?, '[1.0]', ?)")
+                .bind(name)
+                .bind(updated)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(voice_profile_names(&pool).await.unwrap(), vec!["Bruno Reis", "Ana Lima"]);
     }
 
     #[tokio::test]

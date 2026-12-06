@@ -51,6 +51,11 @@ export function SpeakerSuggestions({ suggestions, onConfirm, onDismiss, onDismis
               <strong>{item.label || 'Pessoa'}</strong> pode ser <strong>{item.name}</strong>
             </span>
             <span className="text-muted-foreground">({item.reason})</span>
+            {item.excerpt && (
+              <q className="min-w-0 basis-full truncate text-xs text-muted-foreground sm:basis-auto" title={item.excerpt}>
+                {item.excerpt}
+              </q>
+            )}
             <span className="ml-auto flex gap-1">
               <Button
                 size="sm"

@@ -10,6 +10,8 @@ import { RecordingStatusBar } from "./RecordingStatusBar";
 import { motion, AnimatePresence } from "framer-motion";
 import { TranscriptSegmentData } from "@/types";
 import { speakerDisplay } from "@/lib/speakerLabel";
+import { namesOfOtherVoices, speakerChoices, type SpeakerChoice } from "@/lib/speakerChoices";
+import { SpeakerNamePicker } from "@/components/Speakers/SpeakerNamePicker";
 import { transcriptDisplayText } from "@/lib/transcriptText";
 import { splitByRanges, type FindRange } from "@/lib/documentFind";
 
@@ -50,8 +52,19 @@ export interface VirtualizedTranscriptViewProps {
     loadedCount?: number;
     onLoadMore?: () => void;
     onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+    /** De onde vêm os nomes oferecidos ao dizer quem é uma voz. */
+    speakerNameSources?: SpeakerNameSources;
+    /** Frase do seletor de nome; diz até onde o nome vale. */
+    renameScope?: string;
     /** Busca dentro da reunião (⌘F / Ctrl+F). */
     find?: TranscriptFindState;
+}
+
+export interface SpeakerNameSources {
+    participants?: readonly string[];
+    savedVoices?: readonly string[];
+    /** Nome sugerido para cada voz (chave da voz → nome). */
+    suggestions?: Readonly<Record<string, string>>;
 }
 
 // Threshold for enabling virtualization (below this, use simple rendering)
@@ -79,6 +92,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     speaker,
     speakerKey,
     onRenameSpeaker,
+    getSpeakerChoices,
+    renameScope,
     findRanges,
     currentOccurrence = -1,
 }: {
@@ -91,6 +106,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     speaker?: string;
     speakerKey?: string;
     onRenameSpeaker?: (speakerKey: string, displayName: string) => void;
+    getSpeakerChoices?: (speakerKey: string, currentName: string) => SpeakerChoice[];
+    renameScope?: string;
     findRanges?: FindRange[];
     /** Posição da ocorrência atual neste trecho; -1 quando ela está em outro. */
     currentOccurrence?: number;
@@ -130,17 +147,16 @@ const TranscriptSegment = memo(function TranscriptSegment({
                 <div className="flex-1">
                     {speakerLabel && (
                         speakerKey && onRenameSpeaker ? (
-                            <button
-                                type="button"
-                                className="mb-0.5 text-[11px] font-medium text-muted-foreground underline decoration-dotted"
-                                title="Renomear esta pessoa"
-                                onClick={() => {
-                                    const next = window.prompt('Nome desta pessoa', speakerLabel);
-                                    if (next && next.trim()) onRenameSpeaker(speakerKey, next.trim());
-                                }}
+                            <SpeakerNamePicker
+                                choices={() => getSpeakerChoices?.(speakerKey, speakerLabel) ?? []}
+                                onPick={(name) => onRenameSpeaker(speakerKey, name)}
+                                scope={renameScope}
+                                title="Dizer quem é esta voz"
+                                ariaLabel={`${speakerLabel}. Dizer quem é esta voz`}
+                                triggerClassName="mb-0.5 text-[11px] font-medium text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
                             >
                                 {speakerLabel}
-                            </button>
+                            </SpeakerNamePicker>
                         ) : (
                             <p className="text-[11px] font-medium text-muted-foreground mb-0.5">{speakerLabel}</p>
                         )
@@ -173,8 +189,24 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     loadedCount = 0,
     onLoadMore,
     onRenameSpeaker,
+    speakerNameSources,
+    renameScope,
     find,
 }) => {
+    // Os nomes oferecidos são calculados quando o seletor abre, sobre as falas
+    // daquele momento: a função fica estável e as linhas memorizadas não refazem.
+    const segmentsRef = useRef(segments);
+    segmentsRef.current = segments;
+    const getSpeakerChoices = useCallback(
+        (speakerKey: string, currentName: string) => speakerChoices({
+            currentName,
+            suggestion: speakerNameSources?.suggestions?.[speakerKey],
+            participants: speakerNameSources?.participants,
+            savedVoices: speakerNameSources?.savedVoices,
+            takenByOthers: namesOfOtherVoices(segmentsRef.current, speakerKey),
+        }),
+        [speakerNameSources],
+    );
     // Create scroll ref first - shared between virtualizer and auto-scroll hook
     const scrollRef = useRef<HTMLDivElement>(null);
     // Ref for infinite scroll trigger element
@@ -385,6 +417,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         speaker={segment.speaker}
                                         speakerKey={segment.speakerKey}
                                         onRenameSpeaker={onRenameSpeaker}
+                                        getSpeakerChoices={getSpeakerChoices}
+                                        renameScope={renameScope}
                                         findRanges={find?.ranges.get(segment.id)}
                                         currentOccurrence={find?.currentSegmentId === segment.id ? find.currentOccurrence : -1}
                                     />
@@ -446,6 +480,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         speaker={segment.speaker}
                                         speakerKey={segment.speakerKey}
                                         onRenameSpeaker={onRenameSpeaker}
+                                        getSpeakerChoices={getSpeakerChoices}
+                                        renameScope={renameScope}
                                         findRanges={find?.ranges.get(segment.id)}
                                         currentOccurrence={find?.currentSegmentId === segment.id ? find.currentOccurrence : -1}
                                     />

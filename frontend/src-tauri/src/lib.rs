@@ -936,6 +936,8 @@ pub fn run() {
             summary::template_commands::api_validate_template,
             summary::template_commands::api_detect_meeting_template,
             speakers::suggest::api_suggest_speaker_names,
+            speakers::suggest::api_suggest_speaker_names_live,
+            speakers::list_voice_profile_names,
             // Built-in AI commands
             summary::summary_engine::commands::builtin_ai_list_models,
             summary::summary_engine::commands::builtin_ai_get_model_info,

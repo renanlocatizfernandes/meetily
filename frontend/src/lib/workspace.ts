@@ -180,6 +180,9 @@ export const importParticipantsFile = (meetingId: string) =>
 export const renameSpeaker = (meetingId: string, speakerKey: string, displayName: string) =>
   invoke('rename_speaker', { meetingId, speakerKey, displayName });
 
+/** Nomes das vozes salvas, as mais recentes primeiro; vazio se elas estão desligadas. */
+export const listSavedVoiceNames = () => read<string[]>('list_voice_profile_names', undefined, []);
+
 /* ---------- Clientes ---------- */
 
 export const listClients = () => read<ClientInfo[]>('clients_list', undefined, []);
