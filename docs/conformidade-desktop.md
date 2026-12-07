@@ -4,7 +4,7 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
-## Rodada de 6/dez/2026: identificação das pessoas, ao vivo e depois
+## Rodada de 6/dez/2026: identificação das pessoas, ao vivo e depois (versão 1.8.0)
 
 | Área | Mudança | Onde |
 | --- | --- | --- |
