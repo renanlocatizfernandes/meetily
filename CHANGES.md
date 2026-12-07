@@ -1,5 +1,7 @@
 # Meetily Live — ajuda ao vivo
 
+> Registro técnico do começo do projeto, até a versão 1.3.0. Ele não é mais atualizado: as notas de cada versão ficam em [docs/releases](docs/releases/), e o estado dos requisitos de desktop em [docs/conformidade-desktop.md](docs/conformidade-desktop.md). Alguns passos daqui (build ad hoc, nomes de branch) já não valem; o jeito atual de compilar e lançar está em [docs/BUILDING.md](docs/BUILDING.md) e [docs/RELEASE.md](docs/RELEASE.md).
+
 Fork local do Meetily. A licença MIT e o aviso de copyright originais permanecem. Nenhum serviço pago foi adicionado e nenhuma chave de API foi incluída.
 
 ## O que mudou
@@ -367,7 +369,7 @@ A causa é o cache de prompts do Ollama, que cresce quando o começo do prompt m
 - Ao parar a gravação, o app pede ao Ollama para descarregar o modelo da ajuda ao vivo, a menos que ele seja o mesmo do resumo.
 - Limites: o teto de 16 GiB só foi medido neste Mac de 24 GB. Com o prompt novo a memória do `llama3.2` ainda sobe um pouco a cada corte da janela. A qualidade das sugestões com a nova ordem do prompt não foi comparada com a anterior. Nada disso foi exercitado no app aberto, só em testes automatizados e num script de carga.
 
-## Em desenvolvimento (branch `feature/agenda-tarefas-conversa`, 27/11/2026, ainda sem versão)
+## Meetily Live Plus 1.3.0 (27/11/2026)
 
 Tudo local: nenhum serviço novo, nenhuma conta, nenhuma chave. Migração nova `20261127000000_workspace.sql` (tabelas `tasks`, `task_runs`, `meeting_participants`, `clients`, `workspace_settings`, `obsidian_notes`).
 

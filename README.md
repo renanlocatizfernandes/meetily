@@ -31,6 +31,8 @@
 - **Resume depois da reunião**, com modelo local (Ollama ou o modelo embutido) ou, se você quiser, com Anthropic, OpenAI, OpenRouter, Groq ou um servidor compatível com OpenAI.
 - **Piloto automático (opcional):** ao parar a gravação, gera o resumo, as tarefas com responsável e prazo, as decisões, um título, etiquetas e um rascunho de e-mail de acompanhamento. O e-mail nunca é enviado.
 - **Pergunte às suas reuniões:** um chat sobre todas as gravações, com citação da reunião e do trecho de cada resposta.
+- **Descobre quem é cada voz:** sugere o nome de quem fala, durante a gravação e depois, pelo que foi dito e pela lista de participantes. Nada muda sem o seu clique.
+- **Organiza o trabalho:** agenda, tarefas com responsável, clientes e participantes de cada reunião.
 
 Tudo o que usa IA na nuvem vem desligado. Sem nenhuma chave configurada, o app funciona só com os modelos locais.
 
@@ -96,7 +98,6 @@ Observações:
 
 - O app reconhece o tipo de reunião (daily, 1:1, vendas, entrevista, aula, consulta e outros) e escolhe o modelo de resumo; você pode trocar.
 - Modelos de resumo em português e editor do resumo dentro do app.
-- Sugestão do nome de cada falante; nada muda até você confirmar.
 - Provedores: Ollama, modelo embutido, Anthropic, OpenAI, OpenRouter, Groq e servidor compatível com OpenAI. Cada provedor tem "Testar conexão", que não gasta créditos, e lista de provedores reserva.
 
 <p align="center">
@@ -109,6 +110,22 @@ Observações:
 - Alertas de pergunta para você, decisão, tarefa e divergência com reuniões anteriores.
 - "O que eu perdi?" resume os últimos minutos.
 - Sugestão de resposta, modo economia e consumo estimado.
+
+### Quem está falando
+
+- A Conversa mostra a reunião em balões, cada pessoa com a sua cor.
+- Durante a gravação, quando alguém se apresenta, agradece ou passa a palavra pelo nome, o app sugere "Pessoa 2 pode ser Carla", com Confirmar e Dispensar.
+- Depois da reunião, as sugestões usam também os participantes: um primeiro nome vira o nome completo, e quem sobrou sem voz é sugerido para a voz que sobrou sem nome. Cada sugestão mostra o trecho que entregou o nome.
+- Clicar no nome de uma voz abre um seletor com a sugestão, os participantes e as vozes salvas. Dar a uma voz o nome de outra junta as duas.
+- Vozes salvas são reconhecidas sozinhas nas próximas reuniões (opcional).
+
+### Organização
+
+- **Agenda** por dia ou por semana, com busca por título, cliente, etiqueta, participante ou trecho da transcrição.
+- **Tarefas** tiradas de cada reunião, separadas entre o que está com você, o que você espera de outras pessoas e o que ficou sem responsável.
+- **Clientes** reconhecidos pelo nome ou pelo domínio do e-mail dos participantes.
+- **Participantes** do Calendário do macOS, de arquivos do Teams (.vtt, .csv, .ics) ou digitados à mão.
+- **Exportação** em texto, Markdown ou nota no Obsidian.
 
 ### Depois da reunião
 
@@ -135,7 +152,7 @@ Antes do primeiro `tauri:dev`, prepare o sidecar `llama-helper` conforme o [guia
 Testes:
 
 ```bash
-cd frontend && bun test && npx tsc --noEmit -p .
+cd frontend && bun test tests && pnpm exec tsc --noEmit -p .
 ```
 
 ```bash
@@ -154,12 +171,21 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
+| [1.8.0](docs/releases/1.8.0.md) | 06/12/2026 | Identificação de quem fala, ao vivo e depois da reunião |
+| [1.7.0](docs/releases/1.7.0.md) | 05/12/2026 | Piloto automático na aba Resumo e barra lateral mais limpa |
+| [1.6.3](docs/releases/1.6.3.md) | 04/12/2026 | Ajuda ao vivo ligada reunião por reunião |
+| [1.6.2](docs/releases/1.6.2.md) | 04/12/2026 | Cliente certo em cada conversa e lista pelo assunto |
+| [1.6.1](docs/releases/1.6.1.md) | 03/12/2026 | Barra lateral com espaço para as conversas |
+| [1.6.0](docs/releases/1.6.0.md) | 03/12/2026 | Página da reunião: quem falou, com cor, e resumo em aba própria |
+| [1.5.0](docs/releases/1.5.0.md) | 03/12/2026 | Desempenho e integração com o macOS e o Windows 11 |
+| [1.4.0](docs/releases/1.4.0.md) | 01/12/2026 | Menus, atalhos, janela e acessibilidade de app desktop |
+| [1.3.0](docs/releases/1.3.0.md) | 27/11/2026 | Agenda, tarefas, clientes, Conversa e exportação |
 | [1.2.1](docs/releases/1.2.1.md) | 21/11/2026 | 50 correções: privacidade, telas mais confiáveis e textos em português |
 | [1.2.0](docs/releases/1.2.0.md) | 20/11/2026 | IA opcional: piloto automático, ajuda ao vivo mais esperta, perguntas às reuniões |
 | [1.1.0](docs/releases/1.1.0.md) | 20/11/2026 | Desempenho: app mais leve durante a gravação |
-| 1.0.0 | 19/11/2026 | Primeira versão com atualização automática e instaladores para os três sistemas |
+| [1.0.0](docs/releases/1.0.0.md) | 19/11/2026 | Primeira versão com atualização automática e instaladores para os três sistemas |
 
-O histórico técnico completo está em [CHANGES.md](CHANGES.md).
+As notas de cada versão ficam em [docs/releases](docs/releases/) e em cada [release](https://github.com/renanlocatizfernandes/meetily/releases). O registro técnico do começo do projeto, até a 1.3.0, está em [CHANGES.md](CHANGES.md).
 
 ## Licença e créditos
 
