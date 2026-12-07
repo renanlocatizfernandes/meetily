@@ -4,6 +4,14 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Correção de 7/dez/2026: aviso de gravação automática (versão 1.8.1)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Layout (§9) | O aviso de gravação automática deixou de flutuar fixo sobre a tela de gravação, onde cobria a sugestão de nome e o botão Confirmar; agora ocupa uma faixa própria entre o cabeçalho e a transcrição. | `AutoRecord/AutoRecordBanner.tsx` |
+
+Nenhum comando nem atalho de menu mudou.
+
 ## Rodada de 6/dez/2026: identificação das pessoas, ao vivo e depois (versão 1.8.0)
 
 | Área | Mudança | Onde |
