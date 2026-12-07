@@ -11,7 +11,7 @@ pub mod commands;
 mod model;
 mod service;
 mod store;
-mod text;
+pub(crate) mod text;
 mod title;
 
 pub use model::{MeetingFacets, MeetingOrg, OrganizationSettings, OrganizeAllResult};
