@@ -171,6 +171,7 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
+| [1.8.1](docs/releases/1.8.1.md) | 07/12/2026 | Aviso de gravação automática não cobre mais a sugestão de nome |
 | [1.8.0](docs/releases/1.8.0.md) | 06/12/2026 | Identificação de quem fala, ao vivo e depois da reunião |
 | [1.7.0](docs/releases/1.7.0.md) | 05/12/2026 | Piloto automático na aba Resumo e barra lateral mais limpa |
 | [1.6.3](docs/releases/1.6.3.md) | 04/12/2026 | Ajuda ao vivo ligada reunião por reunião |
