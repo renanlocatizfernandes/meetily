@@ -19,9 +19,10 @@ impl TranscriptsRepository {
         folder_path: Option<String>,
     ) -> Result<String, SqlxError> {
         // The recovery screen can offer a meeting that was in fact saved (the
-        // "saved" mark was lost). Saving it again made a second copy with the same
-        // transcript; 7 such pairs were found in real use. Give back the existing one.
-        if let Some(existing) = Self::existing_copy(pool, transcripts).await? {
+        // "saved" mark was lost). Saving it again made a second copy of the same
+        // recording: 7 such pairs in real use, each with the same recording folder
+        // and transcript. Give back the existing one.
+        if let Some(existing) = Self::existing_copy(pool, folder_path.as_deref(), transcripts).await? {
             info!("Meeting already saved with the same transcript: {}", existing);
             return Ok(existing);
         }
@@ -111,16 +112,26 @@ impl TranscriptsRepository {
         Ok(meeting_id)
     }
 
-    /// A meeting whose saved transcript has exactly these segments (same texts,
-    /// in any order), if there is one.
-    async fn existing_copy(pool: &SqlitePool, transcripts: &[TranscriptSegment]) -> Result<Option<String>, SqlxError> {
+    /// The meeting already saved from the same recording folder with exactly
+    /// these segments (same texts, in any order), if there is one. Without a
+    /// folder nothing matches: two short recordings can say the same "Yeah.".
+    async fn existing_copy(
+        pool: &SqlitePool,
+        folder_path: Option<&str>,
+        transcripts: &[TranscriptSegment],
+    ) -> Result<Option<String>, SqlxError> {
+        let Some(folder) = folder_path.map(str::trim).filter(|folder| !folder.is_empty()) else {
+            return Ok(None);
+        };
         let texts: Vec<&str> = transcripts.iter().map(|segment| segment.text.as_str()).collect();
         if texts.iter().all(|text| text.trim().is_empty()) {
             return Ok(None);
         }
         let candidates: Vec<String> = sqlx::query_scalar(
-            "SELECT meeting_id FROM transcripts GROUP BY meeting_id HAVING COUNT(*) = ?",
+            "SELECT m.id FROM meetings m JOIN transcripts t ON t.meeting_id = m.id
+             WHERE m.folder_path = ? GROUP BY m.id HAVING COUNT(*) = ?",
         )
+        .bind(folder)
         .bind(texts.len() as i64)
         .fetch_all(pool)
         .await?;
@@ -359,14 +370,24 @@ mod tests {
         ] {
             sqlx::query(statement).execute(&pool).await.unwrap();
         }
+        let folder = || Some("/gravacoes/reuniao-1".to_string());
         let first = [segment("Bom dia a todos.", 0.0), segment("Vamos começar pela pauta.", 3.0)];
-        let id = TranscriptsRepository::save_transcript(&pool, "Reunião", &first, None).await.unwrap();
-        // Recovery sends the same segments, possibly in another order.
+        let id = TranscriptsRepository::save_transcript(&pool, "Reunião", &first, folder()).await.unwrap();
+        // Recovery sends the same segments of the same folder, possibly in another order.
         let again = [segment("Vamos começar pela pauta.", 3.0), segment("Bom dia a todos.", 0.0)];
-        assert_eq!(TranscriptsRepository::save_transcript(&pool, "Reunião", &again, None).await.unwrap(), id);
+        assert_eq!(TranscriptsRepository::save_transcript(&pool, "Reunião", &again, folder()).await.unwrap(), id);
         let other = [segment("Bom dia a todos.", 0.0), segment("Outro assunto.", 3.0)];
-        assert_ne!(TranscriptsRepository::save_transcript(&pool, "Reunião", &other, None).await.unwrap(), id);
+        assert_ne!(TranscriptsRepository::save_transcript(&pool, "Reunião", &other, folder()).await.unwrap(), id);
         let meetings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM meetings").fetch_one(&pool).await.unwrap();
         assert_eq!(meetings, 2);
+
+        // Two short recordings that say the same thing are two meetings.
+        let yeah = [segment("Yeah.", 0.0)];
+        let one = TranscriptsRepository::save_transcript(&pool, "A", &yeah, Some("/gravacoes/a".into())).await.unwrap();
+        let two = TranscriptsRepository::save_transcript(&pool, "B", &yeah, Some("/gravacoes/b".into())).await.unwrap();
+        let three = TranscriptsRepository::save_transcript(&pool, "C", &yeah, None).await.unwrap();
+        let four = TranscriptsRepository::save_transcript(&pool, "D", &yeah, None).await.unwrap();
+        assert_ne!(one, two);
+        assert_ne!(three, four);
     }
 }

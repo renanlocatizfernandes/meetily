@@ -10,9 +10,12 @@
 //!   models write Portuguese "é"/"aham" as English fillers, and they are a
 //!   large share of the short lines of a real meeting.
 //!
-//! Nothing here deletes data: the saved transcript and the recording stay as
-//! they are. Callers skip these lines when they build model input, and the live
-//! worker skips emitting a microphone line that echoes one already emitted.
+//! The readers skip these lines when they build model input; the saved
+//! transcript and the recording stay as they are. During a recording the live
+//! worker does not emit a microphone line of three or more words that repeats
+//! a system line just emitted, so that echo is not in the saved transcript
+//! either (the audio still has it). Shorter lines are always emitted: a quick
+//! "Tá bom" from the user can match the other person by chance.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -24,6 +27,8 @@ const ECHO_SIMILARITY: f64 = 0.6;
 const SHORT_ECHO_WINDOW_SECONDS: f64 = 1.5;
 /// System lines remembered by the live guard.
 const GUARD_CAPACITY: usize = 48;
+/// The live guard only drops microphone lines with at least this many words.
+const LIVE_MIN_WORDS: usize = 3;
 
 /// Whole-line fillers: acknowledgements and hesitations, in Portuguese and as
 /// speech models spell them in English.
@@ -192,6 +197,9 @@ impl EchoGuard {
 
     pub fn is_mic_echo(&self, text: &str, start: f64) -> bool {
         let found = words(text);
+        if found.len() < LIVE_MIN_WORDS {
+            return false;
+        }
         self.recent
             .iter()
             .rev()
@@ -272,6 +280,8 @@ mod tests {
         assert!(guard.is_mic_echo("o relatório sai amanhã cedo", 100.8));
         assert!(!guard.is_mic_echo("o relatório sai amanhã cedo", 130.0));
         assert!(!guard.is_mic_echo("Eu mando o relatório hoje.", 101.0));
+        guard.remember_system("Tá bom.", 110.0);
+        assert!(!guard.is_mic_echo("Tá bom.", 110.2));
         for index in 0..GUARD_CAPACITY {
             guard.remember_system(&format!("linha número {index} da reunião"), 200.0 + index as f64);
         }
