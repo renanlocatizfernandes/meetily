@@ -16,6 +16,9 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 # O plugin de AppImage baixaria o runtime "continuous" do GitHub a cada build
 # (e o download falha sob emulação). Usa o runtime fixado que já está na imagem.
 export LDAI_RUNTIME_FILE=/opt/appimage/runtime-x86_64
+# O strip das bibliotecas falha sob o qemu e faz o linuxdeploy sair com erro no
+# fim. As bibliotecas do Ubuntu já vêm sem símbolos de depuração.
+export NO_STRIP=1
 
 BINARIO="/work/target/$ALVO/release/meetily"
 # O bundler grava o tipo de pacote dentro do binário (o atualizador usa isso).
@@ -60,6 +63,7 @@ cd "$(dirname "$APPIMAGE")"
 rm -rf squashfs-root
 extrair-appimage "$APPIMAGE" squashfs-root
 find squashfs-root -name 'libwayland-client.so*' -type f -print -delete
+chmod -R a+rX squashfs-root
 ARCH=x86_64 /opt/appimage/appimagetool/AppRun --no-appstream \
   --runtime-file /opt/appimage/runtime-x86_64 squashfs-root "$APPIMAGE" >> "$REGISTRO" 2>&1 \
   || { tail -30 "$REGISTRO" >&2; echo "ERRO: o appimagetool falhou." >&2; exit 1; }

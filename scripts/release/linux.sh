@@ -103,7 +103,9 @@ docker run --rm --platform linux/arm64 "${VOLUMES[@]}" \
   "$IMG_COMPILAR" bash /repo/scripts/release/linux/compilar.sh
 
 passo "Empacotando deb e AppImage (container amd64 emulado)"
-docker run --rm --platform linux/amd64 "${VOLUMES[@]}" \
+# Uma CPU só: sob o qemu, o tauri e o linuxdeploy com várias threads caíam com
+# falha de segmentação em pontos diferentes a cada tentativa.
+docker run --rm --platform linux/amd64 --cpuset-cpus 0 "${VOLUMES[@]}" \
   -v "$RAIZ/scripts/release/linux:/scripts:ro" -v "$SAIDA:/saida" \
   "$IMG_EMPACOTAR" bash /scripts/empacotar.sh
 
