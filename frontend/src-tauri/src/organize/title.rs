@@ -137,7 +137,15 @@ fn value_for(name: &str, parts: &TitleParts<'_>) -> String {
         "cliente" => {
             let client = clean(parts.client);
             if client.is_empty() {
-                clean(parts.category)
+                // "Outros" says nothing about the meeting: the title starts
+                // with the subject instead ("Outros · Ajuste de backup" was 14
+                // of 107 real titles).
+                let category = clean(parts.category);
+                if fold(&category) == fold(super::classify::DEFAULT_CATEGORY) {
+                    String::new()
+                } else {
+                    category
+                }
             } else {
                 client
             }
@@ -238,6 +246,12 @@ mod tests {
             &parts(None, None, "Planejamento do trimestre", Some("Interna")),
         );
         assert_eq!(title, "Interna · Planejamento do trimestre · 18/11/2026");
+    }
+
+    #[test]
+    fn the_catch_all_category_does_not_open_the_title() {
+        let title = render_title(DEFAULT_TEMPLATE, &parts(None, None, "Ajuste de backup", Some("Outros")));
+        assert_eq!(title, "Ajuste de backup · 18/11/2026");
     }
 
     #[test]

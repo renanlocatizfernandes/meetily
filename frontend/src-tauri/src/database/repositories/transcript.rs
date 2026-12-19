@@ -18,6 +18,14 @@ impl TranscriptsRepository {
         transcripts: &[TranscriptSegment],
         folder_path: Option<String>,
     ) -> Result<String, SqlxError> {
+        // The recovery screen can offer a meeting that was in fact saved (the
+        // "saved" mark was lost). Saving it again made a second copy with the same
+        // transcript; 7 such pairs were found in real use. Give back the existing one.
+        if let Some(existing) = Self::existing_copy(pool, transcripts).await? {
+            info!("Meeting already saved with the same transcript: {}", existing);
+            return Ok(existing);
+        }
+
         let meeting_id = format!("meeting-{}", Uuid::new_v4());
 
         let mut conn = pool.acquire().await?;
@@ -101,6 +109,37 @@ impl TranscriptsRepository {
         transaction.commit().await?;
 
         Ok(meeting_id)
+    }
+
+    /// A meeting whose saved transcript has exactly these segments (same texts,
+    /// in any order), if there is one.
+    async fn existing_copy(pool: &SqlitePool, transcripts: &[TranscriptSegment]) -> Result<Option<String>, SqlxError> {
+        let texts: Vec<&str> = transcripts.iter().map(|segment| segment.text.as_str()).collect();
+        if texts.iter().all(|text| text.trim().is_empty()) {
+            return Ok(None);
+        }
+        let candidates: Vec<String> = sqlx::query_scalar(
+            "SELECT meeting_id FROM transcripts GROUP BY meeting_id HAVING COUNT(*) = ?",
+        )
+        .bind(texts.len() as i64)
+        .fetch_all(pool)
+        .await?;
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let mut wanted = texts.clone();
+        wanted.sort_unstable();
+        for candidate in candidates {
+            let mut saved: Vec<String> = sqlx::query_scalar("SELECT transcript FROM transcripts WHERE meeting_id = ?")
+                .bind(&candidate)
+                .fetch_all(pool)
+                .await?;
+            saved.sort_unstable();
+            if saved.iter().map(String::as_str).eq(wanted.iter().copied()) {
+                return Ok(Some(candidate));
+            }
+        }
+        Ok(None)
     }
 
     pub async fn speaker_aliases(
@@ -289,5 +328,45 @@ mod tests {
         // "İ" lowercases to two chars, so offsets from the lowercased copy drift.
         let text = format!("{}fim", "İ".repeat(150));
         let _ = TranscriptsRepository::get_match_context(&text, "fim");
+    }
+
+    fn segment(text: &str, start: f64) -> crate::api::TranscriptSegment {
+        crate::api::TranscriptSegment {
+            id: String::new(),
+            text: text.to_string(),
+            timestamp: String::new(),
+            audio_start_time: Some(start),
+            audio_end_time: Some(start + 2.0),
+            duration: Some(2.0),
+            speaker: None,
+            speaker_key: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn saving_the_same_transcript_twice_gives_back_the_first_meeting() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        for statement in [
+            "CREATE TABLE meetings (id TEXT PRIMARY KEY, title TEXT, created_at TEXT, updated_at TEXT, folder_path TEXT)",
+            "CREATE TABLE transcripts (id TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, transcript TEXT NOT NULL, timestamp TEXT,
+             audio_start_time REAL, audio_end_time REAL, duration REAL, speaker TEXT, speaker_key TEXT)",
+            "CREATE TABLE speaker_aliases (meeting_id TEXT NOT NULL, speaker_key TEXT NOT NULL, display_name TEXT NOT NULL,
+             PRIMARY KEY (meeting_id, speaker_key))",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        let first = [segment("Bom dia a todos.", 0.0), segment("Vamos começar pela pauta.", 3.0)];
+        let id = TranscriptsRepository::save_transcript(&pool, "Reunião", &first, None).await.unwrap();
+        // Recovery sends the same segments, possibly in another order.
+        let again = [segment("Vamos começar pela pauta.", 3.0), segment("Bom dia a todos.", 0.0)];
+        assert_eq!(TranscriptsRepository::save_transcript(&pool, "Reunião", &again, None).await.unwrap(), id);
+        let other = [segment("Bom dia a todos.", 0.0), segment("Outro assunto.", 3.0)];
+        assert_ne!(TranscriptsRepository::save_transcript(&pool, "Reunião", &other, None).await.unwrap(), id);
+        let meetings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM meetings").fetch_one(&pool).await.unwrap();
+        assert_eq!(meetings, 2);
     }
 }
