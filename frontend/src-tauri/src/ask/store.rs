@@ -98,7 +98,7 @@ async fn current_fingerprints(pool: &SqlitePool) -> Result<Vec<MeetingState>, sq
         out.push(MeetingState {
             id,
             fingerprint: format!(
-                "v1;{};{};{}",
+                "v2;{};{};{}",
                 tfp.unwrap_or_default(),
                 sfp.unwrap_or_default(),
                 afp.unwrap_or_default()
@@ -120,15 +120,26 @@ async fn load_segments(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Segmen
     let aliases = TranscriptsRepository::speaker_aliases(pool, meeting_id)
         .await
         .unwrap_or_default();
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let text: String = row.try_get("transcript")?;
-        let speaker: Option<String> = row.try_get("speaker").unwrap_or(None);
-        let speaker_key: Option<String> = row.try_get("speaker_key").unwrap_or(None);
+    let mut loaded = Vec::with_capacity(rows.len());
+    for row in &rows {
+        loaded.push(crate::transcript_hygiene::SavedLine {
+            text: row.try_get("transcript")?,
+            speaker: row.try_get("speaker").unwrap_or(None),
+            speaker_key: row.try_get("speaker_key").unwrap_or(None),
+            start: row.try_get::<Option<f64>, _>("audio_start_time").unwrap_or(None),
+        });
+    }
+    // Echo and filler-only lines would only add noise to the passages.
+    let keep = crate::transcript_hygiene::keep_mask(&crate::transcript_hygiene::views(&loaded));
+    let mut out = Vec::with_capacity(loaded.len());
+    for (line, keep) in loaded.into_iter().zip(keep) {
+        if !keep {
+            continue;
+        }
         out.push(Segment {
-            start_sec: row.try_get::<Option<f64>, _>("audio_start_time").unwrap_or(None),
-            speaker: TranscriptsRepository::display_speaker(&aliases, speaker, speaker_key),
-            text,
+            start_sec: line.start,
+            speaker: TranscriptsRepository::display_speaker(&aliases, line.speaker, line.speaker_key),
+            text: line.text,
         });
     }
     Ok(out)
