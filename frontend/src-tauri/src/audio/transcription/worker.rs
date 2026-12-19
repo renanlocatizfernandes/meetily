@@ -48,6 +48,8 @@ struct WorkerLogStats {
     completed: u64,
     emitted: u64,
     empty: u64,
+    /// Microphone lines dropped as echo of a system line.
+    echo: u64,
     too_short: u64,
     failed: u64,
     model_not_loaded_failures: u64,
@@ -97,11 +99,12 @@ fn emit_worker_log_snapshot(stats: WorkerLogStats, final_summary: bool) {
 
     if final_summary {
         info!(
-            "transcription worker final summary queued={} completed={} emitted={} empty={} too_short={} failed={} model_not_loaded_failures={} engine_failures={} unsupported_language_failures={} speech_detected_emit_failures={} transcript_update_emit_failures={} max_queue_depth={} processing_ms={} confidence_average={:.2} confidence_count={}",
+            "transcription worker final summary queued={} completed={} emitted={} empty={} echo={} too_short={} failed={} model_not_loaded_failures={} engine_failures={} unsupported_language_failures={} speech_detected_emit_failures={} transcript_update_emit_failures={} max_queue_depth={} processing_ms={} confidence_average={:.2} confidence_count={}",
             stats.queued,
             stats.completed,
             stats.emitted,
             stats.empty,
+            stats.echo,
             stats.too_short,
             stats.failed,
             stats.model_not_loaded_failures,
@@ -239,6 +242,7 @@ pub fn start_transcription_task<R: Runtime>(
                 }
                 crate::speakers::prepare_voice_model(&app_clone).await;
                 let mut speakers = crate::speakers::SpeakerBook::default();
+                let mut echo_guard = crate::transcript_hygiene::EchoGuard::default();
 
                 while let Some(chunk) = {
                     let mut receiver = work_receiver_clone.lock().await;
@@ -260,7 +264,17 @@ pub fn start_transcription_task<R: Runtime>(
                     };
                     // None unless the optional voice model is installed and on; runs off this thread.
                     let neural = crate::speakers::neural_embedding(&chunk.data, chunk.sample_rate).await;
-                    let mut assignment = speakers.assign_with(channel, &chunk.data, chunk.sample_rate, neural);
+                    let sample_rate = chunk.sample_rate;
+                    // A microphone turn may be the other people coming out of the speakers.
+                    // It joins a voice only after its text shows it is not echo, so echo
+                    // does not create or blur microphone voices.
+                    let mut deferred_mic: Option<(Vec<f32>, Option<crate::speakers::Embedding>)> = None;
+                    let mut assignment = if channel == crate::speakers::Channel::Mic {
+                        deferred_mic = Some((chunk.data.clone(), neural));
+                        None
+                    } else {
+                        speakers.assign_with(channel, &chunk.data, sample_rate, neural)
+                    };
                     if let Some(item) = assignment.as_mut() {
                         crate::speakers::apply_profiles(item);
                     }
@@ -276,7 +290,20 @@ pub fn start_transcription_task<R: Runtime>(
                                     stats.confidence_count += 1;
                                 }
 
-                                if should_emit_transcript(&transcript) {
+                                let mic_echo = deferred_mic.is_some()
+                                    && echo_guard.is_mic_echo(&transcript, chunk_timestamp);
+                                if mic_echo {
+                                    stats.echo += 1;
+                                } else if let Some((samples, neural)) = deferred_mic.take() {
+                                    assignment = speakers.assign_with(channel, &samples, sample_rate, neural);
+                                    if let Some(item) = assignment.as_mut() {
+                                        crate::speakers::apply_profiles(item);
+                                    }
+                                } else if should_emit_transcript(&transcript) {
+                                    echo_guard.remember_system(&transcript, chunk_timestamp);
+                                }
+
+                                if !mic_echo && should_emit_transcript(&transcript) {
                                     if SPEECH_DETECTED_EMITTED
                                         .compare_exchange(
                                             false,

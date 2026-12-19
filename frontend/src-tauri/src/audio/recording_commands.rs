@@ -1210,7 +1210,7 @@ async fn stop_recording_for_session<R: Runtime>(
         .await
         {
             Ok(_) => info!("✅ Analytics tracked successfully for meeting end"),
-            Err(e) => warn!("⚠️ Failed to track analytics: {}", e),
+            Err(e) => debug!("Analytics not tracked for meeting end: {}", e),
         }
     }
 

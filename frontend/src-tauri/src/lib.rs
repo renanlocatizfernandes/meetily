@@ -64,6 +64,7 @@ pub mod parakeet_engine;
 pub mod recording_marker;
 pub mod state;
 pub mod summary;
+pub mod transcript_hygiene;
 pub mod tray;
 pub mod utils;
 pub mod whisper_engine;

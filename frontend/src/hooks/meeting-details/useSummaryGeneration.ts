@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { linesForModel } from '@/lib/transcriptHygiene';
 import {
   CancelSummaryResponse,
   MeetingSummary,
@@ -443,14 +444,16 @@ export function useSummaryGeneration({
       return `[${Math.floor(totalSecs / 60).toString().padStart(2, '0')}:${(totalSecs % 60).toString().padStart(2, '0')}]`;
     };
 
+    // Echo of the speakers on the microphone and "yeah."/"mm-hmm." lines stay out.
+    const forModel = linesForModel(allTranscripts);
     return {
-      transcriptText: allTranscripts
+      transcriptText: forModel
         .map((transcript) => {
           const label = speakerDisplay(transcript.speaker);
           return `${formatTime(transcript.audio_start_time, transcript.timestamp)}${label ? ` ${label}:` : ''} ${transcript.text}`;
         })
         .join('\n'),
-      transcriptTexts: allTranscripts.map((transcript) => transcript.text),
+      transcriptTexts: forModel.map((transcript) => transcript.text),
     };
   }, []);
 

@@ -271,7 +271,7 @@ pub async fn meeting_exists(pool: &SqlitePool, meeting_id: &str) -> Result<bool,
 
 pub async fn transcript_text(pool: &SqlitePool, meeting_id: &str) -> Result<String, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT transcript, speaker, speaker_key FROM transcripts
+        "SELECT transcript, speaker, speaker_key, audio_start_time FROM transcripts
          WHERE meeting_id = ?
          ORDER BY audio_start_time IS NULL, audio_start_time, rowid",
     )
@@ -283,14 +283,15 @@ pub async fn transcript_text(pool: &SqlitePool, meeting_id: &str) -> Result<Stri
         .unwrap_or_default();
     let mut text = String::new();
     let mut last_speaker: Option<String> = None;
-    for row in rows {
-        let segment: String = row.try_get("transcript")?;
-        let segment = segment.trim();
-        if segment.is_empty() {
+    let loaded = load_lines(&rows)?;
+    let keep = crate::transcript_hygiene::keep_mask(&crate::transcript_hygiene::views(&loaded));
+    for (line, keep) in loaded.into_iter().zip(keep) {
+        let segment = line.text.trim();
+        if segment.is_empty() || !keep {
             continue;
         }
-        let speaker: Option<String> = row.try_get("speaker").unwrap_or(None);
-        let speaker_key: Option<String> = row.try_get("speaker_key").unwrap_or(None);
+        let speaker = line.speaker;
+        let speaker_key = line.speaker_key;
         let speaker = TranscriptsRepository::display_speaker(&aliases, speaker, speaker_key)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
@@ -321,6 +322,20 @@ pub async fn summary_state(pool: &SqlitePool, meeting_id: &str) -> Result<Option
         let markdown = result.and_then(|raw| crate::organize::summary_markdown_from_result(&raw));
         (status.to_lowercase(), markdown)
     }))
+}
+
+
+fn load_lines(rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<crate::transcript_hygiene::SavedLine>, sqlx::Error> {
+    rows.iter()
+        .map(|row| {
+            Ok(crate::transcript_hygiene::SavedLine {
+                text: row.try_get("transcript")?,
+                speaker: row.try_get("speaker").unwrap_or(None),
+                speaker_key: row.try_get("speaker_key").unwrap_or(None),
+                start: row.try_get("audio_start_time").unwrap_or(None),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

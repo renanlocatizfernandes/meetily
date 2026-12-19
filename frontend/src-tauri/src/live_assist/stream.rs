@@ -107,6 +107,19 @@ pub(crate) fn build_native_chat_body(model: &str, system_prompt: &str, user_prom
         // Reasoning models would spend seconds thinking before the first suggestion.
         "think": false,
         "options": { "num_ctx": LIVE_ASSIST_NUM_CTX, "num_predict": STREAM_MAX_TOKENS },
+        // Ollama constrains the output to this shape. Without it small models
+        // broke the JSON often (191 discarded answers in real use).
+        "format": assist_schema(),
+    })
+}
+
+/// The three lists the prompt asks for, at most two short strings each.
+pub(crate) fn assist_schema() -> serde_json::Value {
+    let list = serde_json::json!({ "type": "array", "items": { "type": "string" }, "maxItems": 2 });
+    serde_json::json!({
+        "type": "object",
+        "properties": { "perguntas": list, "respostas": list, "contexto": list },
+        "required": ["perguntas", "respostas", "contexto"],
     })
 }
 
@@ -427,6 +440,8 @@ mod tests {
         assert_eq!(body["stream"], true);
         assert_eq!(body["think"], false);
         assert_eq!(body["messages"][1]["content"], "usuario");
+        assert_eq!(body["format"]["required"], serde_json::json!(["perguntas", "respostas", "contexto"]));
+        assert_eq!(body["format"]["properties"]["contexto"]["maxItems"], 2);
     }
 
     #[test]

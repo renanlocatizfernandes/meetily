@@ -4,6 +4,23 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 18/dez/2026: melhorias a partir das gravações reais
+
+As causas vieram da análise local de 107 reuniões (51 h) do próprio uso. Nenhum dado delas saiu da máquina nem entrou no repositório.
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Segurança (§17) | A janela da ajuda ao vivo tem permissão própria, sem acesso a arquivos. Antes ela tinha a mesma da janela principal, com `fs:read-all` e `fs:write-all`. | `tauri.conf.json` (capability `live-assist`) |
+| Conteúdo | O título automático não começa mais por "Outros ·" quando a reunião não tem cliente. | `organize/title.rs` |
+| Dados | Salvar uma transcrição igual à de uma reunião já salva (tela de recuperação) abre a reunião existente em vez de criar uma cópia. | `database/repositories/transcript.rs` |
+
+Também mudaram, sem efeito em tela:
+- o eco do microfone e as linhas só de preenchimento ficam fora da entrada da IA (`transcript_hygiene.rs`, `transcriptHygiene.ts`);
+- o microfone e as vozes remotas criam menos pessoas falsas (`speakers/book.rs`);
+- a ajuda ao vivo com Ollama recebe o formato fixo, e a leitura da resposta tolera os erros comuns (`live_assist/stream.rs`, `parse.rs`).
+
+Nenhum comando nem atalho de menu mudou.
+
 ## Correção de 7/dez/2026: aviso de gravação automática (versão 1.8.1)
 
 | Área | Mudança | Onde |

@@ -81,7 +81,17 @@ fn string_item(value: &serde_json::Value) -> Option<(String, Option<String>)> {
 }
 
 fn string_list(value: &serde_json::Value) -> Option<(Vec<String>, Vec<Option<String>>)> {
-    let array = value.as_array()?;
+    // Small models sometimes write one item without the list, or null.
+    let single;
+    let array = match value {
+        serde_json::Value::Array(array) => array,
+        serde_json::Value::Null => return Some((Vec::new(), Vec::new())),
+        serde_json::Value::String(_) | serde_json::Value::Object(_) => {
+            single = vec![value.clone()];
+            &single
+        }
+        _ => return None,
+    };
     let mut items = Vec::new();
     let mut origins = Vec::new();
     for entry in array {
@@ -96,21 +106,116 @@ fn string_list(value: &serde_json::Value) -> Option<(Vec<String>, Vec<Option<Str
     Some((items, origins))
 }
 
-/// Parses the strict JSON object. Invalid JSON is discarded (`None`).
-pub fn parse_assist_json(raw: &str) -> Option<AssistLists> {
-    let cleaned = raw.trim().trim_start_matches("```json").trim_start_matches("```");
-    let cleaned = cleaned.trim().trim_end_matches("```").trim();
-    let start = cleaned.find('{')?;
-    let end = cleaned.rfind('}')?;
-    if end <= start {
-        return None;
+/// Drops commas right before a closing bracket (`[1, 2,]`), outside strings.
+fn without_trailing_commas(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, &ch) in chars.iter().enumerate() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+        } else if ch == ',' {
+            let next = chars[index + 1..].iter().find(|next| !next.is_whitespace());
+            if matches!(next, Some(']') | Some('}')) {
+                continue;
+            }
+        }
+        out.push(ch);
     }
-    let value: serde_json::Value = serde_json::from_str(&cleaned[start..=end]).ok()?;
-    let object = value.as_object()?;
+    out
+}
+
+/// The first JSON object of the text. When the model stopped before closing
+/// it (token limit), the object is cut after its last complete value and
+/// closed, so the items already written are kept.
+fn candidates(text: &str) -> Vec<String> {
+    let Some(start) = text.find('{') else { return Vec::new() };
+    let body = &text[start..];
+    let mut stack: Vec<char> = Vec::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    // Byte end and open brackets after each complete value.
+    let mut checkpoints: Vec<(usize, Vec<char>)> = Vec::new();
+    for (index, ch) in body.char_indices() {
+        let end = index + ch.len_utf8();
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+                checkpoints.push((end, stack.clone()));
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' | '[' => stack.push(ch),
+            '}' | ']' => {
+                stack.pop();
+                if stack.is_empty() {
+                    return vec![body[..end].to_string()];
+                }
+                checkpoints.push((end, stack.clone()));
+            }
+            _ => {}
+        }
+    }
+    checkpoints
+        .into_iter()
+        .rev()
+        .take(64)
+        .map(|(end, open)| {
+            let mut closed = body[..end].trim_end().trim_end_matches(',').to_string();
+            for bracket in open.iter().rev() {
+                closed.push(if *bracket == '{' { '}' } else { ']' });
+            }
+            closed
+        })
+        .collect()
+}
+
+fn parse_object(raw: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let cleaned = raw.trim().trim_start_matches("```json").trim_start_matches("```");
+    let cleaned = without_trailing_commas(cleaned.trim().trim_end_matches("```").trim());
+    candidates(&cleaned).into_iter().find_map(|candidate| {
+        match serde_json::from_str::<serde_json::Value>(&candidate).ok()? {
+            serde_json::Value::Object(object) => Some(object),
+            _ => None,
+        }
+    })
+}
+
+/// Parses the JSON object of the three lists. Commas before a closing
+/// bracket, a missing end (the model ran out of tokens), a key in another
+/// case and a lone item instead of a list are tolerated; anything else is
+/// discarded (`None`).
+pub fn parse_assist_json(raw: &str) -> Option<AssistLists> {
+    let object = parse_object(raw)?;
     let empty = serde_json::Value::Array(Vec::new());
-    let (perguntas, perguntas_origem) = string_list(object.get("perguntas").unwrap_or(&empty))?;
-    let (respostas, respostas_origem) = string_list(object.get("respostas").unwrap_or(&empty))?;
-    let (contexto, contexto_origem) = string_list(object.get("contexto").unwrap_or(&empty))?;
+    let field = |name: &str| {
+        object
+            .iter()
+            .find(|(key, _)| key.trim().to_lowercase() == name)
+            .map(|(_, value)| value)
+            .unwrap_or(&empty)
+    };
+    let (perguntas, perguntas_origem) = string_list(field("perguntas"))?;
+    let (respostas, respostas_origem) = string_list(field("respostas"))?;
+    let (contexto, contexto_origem) = string_list(field("contexto"))?;
     Some(AssistLists {
         perguntas,
         respostas,
@@ -145,7 +250,8 @@ mod tests {
     #[test]
     fn discards_invalid_output() {
         assert!(parse_assist_json("sem json").is_none());
-        assert!(parse_assist_json("{\"perguntas\":\"nao e lista\",\"respostas\":[],\"contexto\":[]}").is_none());
+        assert!(parse_assist_json("{\"perguntas\":7,\"respostas\":[],\"contexto\":[]}").is_none());
+        assert!(parse_assist_json("[\"lista solta\"]").is_none());
         assert!(parse_assist_json("").is_none());
     }
 
@@ -167,6 +273,29 @@ mod tests {
         assert_eq!(odd.contexto.len(), 2);
         assert_eq!(odd.origens.contexto, vec![None, None]);
         assert_eq!(clean_origin(&"x".repeat(200)).unwrap().chars().count(), MAX_ORIGIN_CHARS);
+    }
+
+    #[test]
+    fn tolerates_what_small_models_get_wrong() {
+        let trailing = parse_assist_json(r#"{"perguntas":["Qual o prazo?",],"respostas":[],"contexto":[],}"#).unwrap();
+        assert_eq!(trailing.perguntas, vec!["Qual o prazo?"]);
+
+        // Cut by the token limit in the middle of the second item.
+        let cut = parse_assist_json(r#"{"perguntas":["Qual o prazo?"],"contexto":["SLA é o acordo de nível de serviço.","Na reunião de 12"#).unwrap();
+        assert_eq!(cut.perguntas, vec!["Qual o prazo?"]);
+        assert_eq!(cut.contexto, vec!["SLA é o acordo de nível de serviço."]);
+
+        let lone = parse_assist_json(r#"{"Perguntas":"Quem aprova?","respostas":null,"contexto":[]}"#).unwrap();
+        assert_eq!(lone.perguntas, vec!["Quem aprova?"]);
+        assert!(lone.respostas.is_empty());
+
+        // A second object or text after the first one does not spoil it.
+        let twice = parse_assist_json(r#"{"perguntas":["A?"],"respostas":[],"contexto":[]} e também {"x":1}"#).unwrap();
+        assert_eq!(twice.perguntas, vec!["A?"]);
+
+        // Braces and commas inside strings are text.
+        let inner = parse_assist_json(r#"{"contexto":["Usa {chaves}, e vírgulas,]"]}"#).unwrap();
+        assert_eq!(inner.contexto, vec!["Usa {chaves}, e vírgulas,]"]);
     }
 
     #[test]
