@@ -61,7 +61,7 @@ RUST="$(rustc --version | awk '{print $2}')"
 PNPM="$(pnpm --version)"
 # Mesmo motivo do workflow: o cargo do Rust 1.100 mudou a profundidade do OUT_DIR,
 # e tauri-build 2.6.1 / ort-sys 2.0.0-rc.10 ainda assumem a antiga.
-[ "$RUST" = "1.99.1" ] || falha "Rust $RUST encontrado; o projeto exige 1.99.1 (rustup default 1.99.1)."
+[ "$RUST" = "1.99.1" ] || falha "Rust $RUST encontrado; o projeto exige 1.99.1 (rustup default 1.99.1 ou RUSTUP_TOOLCHAIN=1.99.1)."
 [ "$PNPM" = "9.15.9" ] || falha "pnpm $PNPM encontrado; o projeto exige 9.15.9."
 
 BREW="$(brew --prefix)"
@@ -70,6 +70,9 @@ precisa_brew=()
 [ -x "$BREW/opt/lld/bin/lld-link" ] || precisa_brew+=(lld)     # o linker MSVC só existe no Windows
 command -v ninja >/dev/null || [ -x "$BREW/bin/ninja" ] || precisa_brew+=(ninja)
 export PATH="$BREW/opt/llvm/bin:$BREW/opt/lld/bin:$BREW/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+# O ~/.cargo/bin na frente traz o rustup com o toolchain padrão do sistema: fixa
+# o mesmo Rust conferido acima também para o cargo-xwin e o tauri build.
+export RUSTUP_TOOLCHAIN="$RUST"
 command -v makensis >/dev/null || precisa_brew+=(makensis)
 if [ "${#precisa_brew[@]}" -gt 0 ]; then
   echo "Instalando com Homebrew: ${precisa_brew[*]}"

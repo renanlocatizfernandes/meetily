@@ -29,6 +29,12 @@ for bin in cargo rustc rustup node pnpm cmake hdiutil codesign; do
   command -v "$bin" >/dev/null || falha "falta '$bin' no PATH."
 done
 exige_chave_atualizador
+# Mesmo motivo do windows.sh: o cargo do Rust 1.100 mudou a profundidade do OUT_DIR,
+# e tauri-build 2.6.1 / ort-sys 2.0.0-rc.10 ainda assumem a antiga (o build para
+# tentando apagar a pasta build/llama-helper). Sem mudar o padrão do sistema:
+# RUSTUP_TOOLCHAIN=1.99.1 scripts/release/lancar.sh
+RUST="$(rustc --version | awk '{print $2}')"
+[ "$RUST" = "1.99.1" ] || falha "Rust $RUST encontrado; o projeto exige 1.99.1 (rustup default 1.99.1 ou RUSTUP_TOOLCHAIN=1.99.1)."
 rustup target list --installed | grep -qx "$ALVO" || rustup target add "$ALVO"
 echo "Versão $VERSAO, alvo $ALVO"
 

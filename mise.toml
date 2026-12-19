@@ -1,0 +1,6 @@
+# Versões fixas do projeto (mise). O pnpm segue o packageManager do frontend. O Rust fica em 1.99.1, como nos workflows e nos
+# scripts de release: o cargo 1.100 mudou o layout da pasta de build, e o
+# tauri-build 2.6.1 e o ort-sys 2.0.0-rc.10 ainda dependem do antigo.
+[tools]
+rust = "1.99.1"
+pnpm = "9.15.9"
