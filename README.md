@@ -171,6 +171,7 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
+| [1.8.3](docs/releases/1.8.3.md) | 19/12/2026 | Manutenção: instaladores gerados com ferramentas fixas e Linux mais estável; o app é o mesmo da 1.8.2 |
 | [1.8.2](docs/releases/1.8.2.md) | 18/12/2026 | Eco e falas de preenchimento fora da IA, menos pessoas falsas, sem reunião duplicada, ajuda ao vivo mais estável |
 | [1.8.1](docs/releases/1.8.1.md) | 07/12/2026 | Aviso de gravação automática não cobre mais a sugestão de nome |
 | [1.8.0](docs/releases/1.8.0.md) | 06/12/2026 | Identificação de quem fala, ao vivo e depois da reunião |
