@@ -31,8 +31,16 @@ const NEURAL_MATCH: f32 = 0.58;
 /// person for each of them would scatter one voice over many labels.
 const NEURAL_LOOSE_MATCH: f32 = 0.40;
 /// Neural mode: a turn shorter than this starts a new person only when the
-/// channel has nobody yet.
-const NEURAL_MIN_NEW_SECONDS: f32 = 1.5;
+/// channel has nobody yet. In 71 real meetings with 1.5 s here, 490 of 677
+/// remote voices had less than 20 s of speech in the whole meeting: short
+/// turns that missed the threshold and became one more "Pessoa". The 3 s
+/// turns above are the ones that scored reliably.
+const NEURAL_MIN_NEW_SECONDS: f32 = 3.0;
+/// The microphone is almost always one person, the user. A new microphone
+/// voice needs a long turn; shorter ones go to the closest microphone voice.
+/// Those real meetings had a median of 14 microphone voices with only 2 of
+/// them over 20 s.
+const MIC_MIN_NEW_SECONDS: f32 = 4.0;
 
 /// ReDimNet2-B6 scores sit higher than CAM++ for the same and for different
 /// people. On the same 20 Portuguese speakers: 3 s turns scored 0.633 or more
@@ -213,6 +221,11 @@ impl SpeakerBook {
             _ => return self.inherit(channel),
         };
         let loose = rule.map(|(_, rule)| rule.loose);
+        let min_new_seconds = if channel == Channel::Mic {
+            min_new_seconds.max(MIC_MIN_NEW_SECONDS)
+        } else {
+            min_new_seconds
+        };
 
         let best = self.best_match(channel, kind, probe);
         if let Some((index, _)) = best.filter(|(_, score)| *score >= threshold) {
@@ -222,11 +235,11 @@ impl SpeakerBook {
 
         if seconds < min_new_seconds {
             let channel_is_empty = !self.clusters.iter().any(|cluster| cluster.channel == channel);
-            if kind.is_neural() && channel_is_empty && seconds >= MIN_NEW_SECONDS {
+            if channel_is_empty && seconds >= MIN_NEW_SECONDS {
                 // First voice of the channel: nobody to inherit from.
-            } else if let Some((index, _)) =
-                best.filter(|(_, score)| loose.is_some_and(|loose| *score >= loose))
-            {
+            } else if let Some((index, _)) = best.filter(|(_, score)| {
+                channel == Channel::Mic || loose.is_some_and(|loose| *score >= loose)
+            }) {
                 return Some(self.settle(channel, index));
             } else {
                 return self.inherit(channel);
@@ -344,9 +357,33 @@ mod tests {
         clear_aliases();
         let mut book = SpeakerBook::default();
         let you = book.assign(Channel::Mic, &tone(150.0, 1.0, 16_000), 16_000).unwrap();
-        let other = book.assign(Channel::Mic, &tone(1800.0, 1.0, 16_000), 16_000).unwrap();
+        let other = book.assign(Channel::Mic, &tone(1800.0, 4.0, 16_000), 16_000).unwrap();
         assert_eq!(you.label, "Você");
         assert_eq!(other.label, "Pessoa 1");
+    }
+
+    #[test]
+    fn a_short_different_microphone_turn_stays_with_you() {
+        let _lock = LOCK.lock().unwrap();
+        clear_aliases();
+        let mut book = SpeakerBook::default();
+        let you = book.assign(Channel::Mic, &tone(150.0, 1.0, 16_000), 16_000).unwrap();
+        let short = book.assign(Channel::Mic, &tone(1800.0, 2.5, 16_000), 16_000).unwrap();
+        assert_eq!(short.key, you.key);
+        assert_eq!(short.label, "Você");
+    }
+
+    #[test]
+    fn a_two_second_remote_turn_below_the_threshold_does_not_start_a_person() {
+        let _lock = LOCK.lock().unwrap();
+        clear_aliases();
+        let mut book = SpeakerBook::default();
+        let first = book.assign_with(Channel::System, &tone(180.0, 3.0, 16_000), 16_000, voice(0, 0.0)).unwrap();
+        // Far from everyone, but only 2 s: no new "Pessoa".
+        let short = book.assign_with(Channel::System, &tone(180.0, 2.0, 16_000), 16_000, voice(5, 0.0)).unwrap();
+        assert_eq!(short.key, first.key);
+        let long = book.assign_with(Channel::System, &tone(180.0, 3.0, 16_000), 16_000, voice(5, 0.0)).unwrap();
+        assert_ne!(long.key, first.key);
     }
 
     #[test]
@@ -367,7 +404,7 @@ mod tests {
     fn neural_vectors_separate_voices_the_spectrum_would_merge() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let same_sound = tone(180.0, 2.0, 16_000);
+        let same_sound = tone(180.0, 3.0, 16_000);
         let mut book = SpeakerBook::default();
         let ana = book.assign_with(Channel::System, &same_sound, 16_000, voice(0, 0.0)).unwrap();
         let bia = book.assign_with(Channel::System, &same_sound, 16_000, voice(10, 0.0)).unwrap();
@@ -386,8 +423,8 @@ mod tests {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
         let mut book = SpeakerBook::default();
-        let low = book.assign_with(Channel::System, &tone(180.0, 2.0, 16_000), 16_000, voice(3, 0.0)).unwrap();
-        let high = book.assign_with(Channel::System, &tone(2200.0, 2.0, 16_000), 16_000, voice(3, 0.3)).unwrap();
+        let low = book.assign_with(Channel::System, &tone(180.0, 3.0, 16_000), 16_000, voice(3, 0.0)).unwrap();
+        let high = book.assign_with(Channel::System, &tone(2200.0, 3.0, 16_000), 16_000, voice(3, 0.3)).unwrap();
         assert_eq!(low.key, high.key);
     }
 
@@ -395,7 +432,7 @@ mod tests {
     fn a_similarity_just_under_the_neural_threshold_is_another_person() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let sound = tone(180.0, 2.0, 16_000);
+        let sound = tone(180.0, 3.0, 16_000);
         let mut book = SpeakerBook::default();
         let first = book.assign_with(Channel::System, &sound, 16_000, voice(0, 0.0)).unwrap();
         // cos = 1 / sqrt(1 + tilt^2): tilt 1.6 gives 0.53, tilt 1.3 gives 0.61.
@@ -411,7 +448,7 @@ mod tests {
     fn a_short_neural_turn_goes_to_the_closest_person_or_the_previous_one() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let long = tone(180.0, 2.0, 16_000);
+        let long = tone(180.0, 3.0, 16_000);
         let short = tone(180.0, 1.0, 16_000);
         let mut book = SpeakerBook::default();
         let ana = book.assign_with(Channel::System, &long, 16_000, voice(0, 0.0)).unwrap();
@@ -443,11 +480,11 @@ mod tests {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
         let mut book = SpeakerBook::default();
-        let ana = book.assign_with(Channel::System, &tone(180.0, 2.0, 16_000), 16_000, voice(0, 0.0)).unwrap();
-        let bia = book.assign_with(Channel::System, &tone(2200.0, 2.0, 16_000), 16_000, voice(10, 0.0)).unwrap();
+        let ana = book.assign_with(Channel::System, &tone(180.0, 3.0, 16_000), 16_000, voice(0, 0.0)).unwrap();
+        let bia = book.assign_with(Channel::System, &tone(2200.0, 3.0, 16_000), 16_000, voice(10, 0.0)).unwrap();
         // No neural vector any more: matched on the spectrum centroids.
-        let ana_again = book.assign_with(Channel::System, &tone(180.0, 2.0, 16_000), 16_000, None).unwrap();
-        let bia_again = book.assign_with(Channel::System, &tone(2200.0, 2.0, 16_000), 16_000, None).unwrap();
+        let ana_again = book.assign_with(Channel::System, &tone(180.0, 3.0, 16_000), 16_000, None).unwrap();
+        let bia_again = book.assign_with(Channel::System, &tone(2200.0, 3.0, 16_000), 16_000, None).unwrap();
         assert_eq!(ana_again.key, ana.key);
         assert_eq!(bia_again.key, bia.key);
     }
@@ -456,7 +493,7 @@ mod tests {
     fn a_person_created_without_the_model_is_matched_on_the_spectrum_and_then_gains_a_neural_centroid() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let sound = tone(180.0, 2.0, 16_000);
+        let sound = tone(180.0, 3.0, 16_000);
         let mut book = SpeakerBook::default();
         let before = book.assign(Channel::System, &sound, 16_000).unwrap();
         assert_eq!(before.embeddings.len(), 1);
@@ -473,7 +510,7 @@ mod tests {
     fn a_neural_vector_of_another_size_is_not_compared_with_the_existing_people() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let sound = tone(180.0, 2.0, 16_000);
+        let sound = tone(180.0, 3.0, 16_000);
         let mut book = SpeakerBook::default();
         let first = book.assign_with(Channel::System, &sound, 16_000, voice(0, 0.0)).unwrap();
         let odd = Embedding::neural(vec![1.0, 0.0, 0.0]);
@@ -490,7 +527,7 @@ mod tests {
     fn each_neural_model_uses_its_own_threshold() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let sound = tone(180.0, 2.0, 16_000);
+        let sound = tone(180.0, 3.0, 16_000);
         // tilt 1.36 gives cos 0.592: the same person for CAM++ (0.58), another one for ReDimNet2 (0.60).
         let mut book = SpeakerBook::default();
         let first = book.assign_with(Channel::System, &sound, 16_000, voice(0, 0.0)).unwrap();
@@ -514,7 +551,7 @@ mod tests {
     fn a_vector_of_another_neural_model_is_not_compared_with_the_existing_people() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
-        let sound = tone(180.0, 2.0, 16_000);
+        let sound = tone(180.0, 3.0, 16_000);
         let mut book = SpeakerBook::default();
         let first = book.assign_with(Channel::System, &sound, 16_000, voice(0, 0.0)).unwrap();
         // Same numbers, other model: falls back to the spectrum, where the sound is the same,
