@@ -30,6 +30,7 @@ import {
 import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from 'sonner';
 import { TestConnectionButton, CloudProviderExtras } from '@/components/ModelAdvisor';
+import { MeetilyPlusCard, MEETILY_PLUS_API_BASE, MEETILY_PLUS_MODEL } from '@/components/MeetilyPlusCard';
 import { ModelMeta, describeModel } from '@/lib/llmProviders';
 
 export interface ModelConfig {
@@ -840,6 +841,38 @@ export function ModelSettingsModal({
       <div className="flex justify-between items-center mb-4">
         <h3 className="text-lg font-semibold">Configurações de modelo</h3>
       </div>
+
+      <MeetilyPlusCard
+        currentProvider={modelConfig.provider}
+        currentEndpoint={customOpenAIEndpoint}
+        currentModel={customOpenAIModel || modelConfig.model}
+        onActivateCloud={async (cloudApiKey) => {
+          await invoke('api_save_custom_openai_config', {
+            endpoint: MEETILY_PLUS_API_BASE,
+            apiKey: cloudApiKey,
+            model: MEETILY_PLUS_MODEL,
+            maxTokens: null,
+            temperature: null,
+            topP: null,
+          });
+          setCustomOpenAIEndpoint(MEETILY_PLUS_API_BASE);
+          setCustomOpenAIModel(MEETILY_PLUS_MODEL);
+          setCustomOpenAIApiKey(cloudApiKey);
+          const nextConfig: ModelConfig = {
+            ...modelConfig,
+            provider: 'custom-openai',
+            model: MEETILY_PLUS_MODEL,
+            customOpenAIEndpoint: MEETILY_PLUS_API_BASE,
+            customOpenAIModel: MEETILY_PLUS_MODEL,
+            customOpenAIApiKey: cloudApiKey,
+            maxTokens: null,
+            temperature: null,
+            topP: null,
+          };
+          setModelConfig(nextConfig);
+          onSave(nextConfig);
+        }}
+      />
 
       <div className="space-y-4">
         <div>
