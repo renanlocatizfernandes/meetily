@@ -3,6 +3,7 @@
 import { AutoRecordPrompt } from '@/components/AutoRecord/AutoRecordPrompt';
 import { MeetingEndPrompt } from '@/components/AutoRecord/MeetingEndPrompt';
 import { PrivacyChoicesDialog } from '@/components/Privacy/PrivacyChoicesDialog';
+import { UsageDataDialog } from '@/components/Privacy/UsageDataDialog';
 
 /**
  * Overlays of the main window that must work on every page (not mounted in the
@@ -14,6 +15,7 @@ export function AppOverlays({ onboardingCompleted }: { onboardingCompleted: bool
       <AutoRecordPrompt />
       <MeetingEndPrompt />
       {onboardingCompleted && <PrivacyChoicesDialog />}
+      {onboardingCompleted && <UsageDataDialog />}
     </>
   );
 }

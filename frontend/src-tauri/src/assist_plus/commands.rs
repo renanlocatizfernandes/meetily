@@ -64,6 +64,7 @@ pub async fn export_action_ics(app: AppHandle, text: String) -> Result<String, S
     let path = dir.join(format!("tarefas-{stamp}.ics"));
     std::fs::write(&path, ics).map_err(|_| "Não foi possível gravar o .ics.".to_string())?;
     open_path(&path);
+    crate::usage_data::count(crate::usage_data::Event::Export);
     Ok(path.to_string_lossy().to_string())
 }
 

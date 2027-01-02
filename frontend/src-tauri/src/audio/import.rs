@@ -286,6 +286,7 @@ pub async fn start_import<R: Runtime>(
 
     match &result {
         Ok(res) => {
+            crate::usage_data::count(crate::usage_data::Event::Imported);
             let _ = app.emit(
                 "import-complete",
                 serde_json::json!({
@@ -297,6 +298,9 @@ pub async fn start_import<R: Runtime>(
             );
         }
         Err(e) => {
+            if !e.to_string().contains("Import cancelled") {
+                crate::usage_data::count(crate::usage_data::Event::TranscriptionFailed);
+            }
             let _ = app.emit(
                 "import-error",
                 ImportError {

@@ -13,9 +13,6 @@ export CARGO_HOME=/cache/cargo
 export XDG_CACHE_HOME=/work/.cache-linux
 # Não há FUSE no container; caso algum AppImage ainda seja executado, que se extraia.
 export APPIMAGE_EXTRACT_AND_RUN=1
-# O plugin de AppImage baixaria o runtime "continuous" do GitHub a cada build
-# (e o download falha sob emulação). Usa o runtime fixado que já está na imagem.
-export LDAI_RUNTIME_FILE=/opt/appimage/runtime-x86_64
 # O strip das bibliotecas falha sob o qemu e faz o linuxdeploy sair com erro no
 # fim. As bibliotecas do Ubuntu já vêm sem símbolos de depuração.
 export NO_STRIP=1
@@ -29,8 +26,8 @@ restaurar
 trap restaurar EXIT
 
 # O runtime de um AppImage não roda sob emulação. Põe no lugar do linuxdeploy e
-# do plugin de AppImage, onde o Tauri os procura, invólucros que chamam as
-# cópias já extraídas na imagem (assim o Tauri também não baixa nada disso).
+# do plugin de AppImage, onde o Tauri os procura, invólucros que chamam o
+# linuxdeploy e o appimagetool já extraídos na imagem (assim o Tauri também não baixa nada disso).
 mkdir -p "$XDG_CACHE_HOME/tauri"
 cp /opt/appimage/linuxdeploy-sem-runtime "$XDG_CACHE_HOME/tauri/linuxdeploy-x86_64.AppImage"
 cp /opt/appimage/appimage-sem-runtime.sh "$XDG_CACHE_HOME/tauri/linuxdeploy-plugin-appimage.AppImage"

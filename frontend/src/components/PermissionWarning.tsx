@@ -1,3 +1,4 @@
+import { FeedbackLink } from '@/components/Privacy/FeedbackLink';
 import React from 'react';
 import { AlertTriangle, Mic, Speaker, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -93,6 +94,7 @@ export function PermissionWarning({
               Verificar de novo
             </button>
           </div>
+          <FeedbackLink className="mt-3 block" />
           <AlertDescription className="text-warning mt-2">
             {/* Microphone Warning */}
             {!hasMicrophone && (

@@ -28,6 +28,9 @@
 #   MEETILY_LINUX_ACELERACAO  vulkan (padrão, como o build original) ou openblas (só CPU)
 #   MEETILY_CHAVE_ATUALIZADOR caminho da chave privada do atualizador
 #   DOCKER_CONTEXT            contexto do Docker a usar (padrão do próprio docker)
+#
+# Sem espaço no Mac para a VM, .github/workflows/pacote-linux.yml roda este mesmo
+# script (--sem-assinar) num runner x86_64; a assinatura continua sendo no Mac.
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -42,7 +45,7 @@ ASSINAR=1; SAIDA=""
 for arg in "$@"; do
   case "$arg" in
     --sem-assinar) ASSINAR=0 ;;
-    -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Opção desconhecida: $arg" >&2; exit 2 ;;
     *) [ -z "$SAIDA" ] || { echo "Só um diretório de saída é aceito." >&2; exit 2; }; SAIDA="$arg" ;;
   esac
@@ -59,7 +62,11 @@ for bin in docker git shasum; do
   command -v "$bin" >/dev/null || falha "falta '$bin' no PATH."
 done
 ARQ="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)" || falha "o Docker não respondeu. Ele está ligado?"
-[ "$ARQ" = "arm64" ] || [ "$ARQ" = "aarch64" ] || falha "este script espera um daemon Docker arm64 (achou $ARQ)."
+case "$ARQ" in
+  arm64|aarch64) MAQUINA=arm64 ;;   # Mac: compilação cruzada e empacotamento emulado
+  amd64|x86_64) MAQUINA=amd64 ;;    # runner do GitHub: tudo nativo
+  *) falha "este script espera um daemon Docker arm64 ou amd64 (achou $ARQ)." ;;
+esac
 
 VERSAO="$(ler_json "$CONF" version)"
 [ -n "$SAIDA" ] || SAIDA="$RAIZ/entrega/$VERSAO"
@@ -86,7 +93,8 @@ fi
 INICIO=$(date +%s)
 
 passo "Imagens Docker (a primeira vez demora; depois vem do cache)"
-docker build --platform linux/arm64 -t "$IMG_COMPILAR" -f "$AQUI/Dockerfile.compilar" "$AQUI"
+docker build --platform "linux/$MAQUINA" --build-arg "MAQUINA=$MAQUINA" \
+  -t "$IMG_COMPILAR" -f "$AQUI/Dockerfile.compilar" "$AQUI"
 docker build --platform linux/amd64 -t "$IMG_EMPACOTAR" -f "$AQUI/Dockerfile.empacotar" \
   --build-arg "TAURI_CLI_VERSION=$CLI_TAURI" "$AQUI"
 
@@ -97,12 +105,12 @@ VOLUMES=(
   -v meetily-linux-pnpm:/cache/pnpm
 )
 
-passo "Compilando para x86_64 (container arm64, compilação cruzada)"
-docker run --rm --platform linux/arm64 "${VOLUMES[@]}" \
+passo "Compilando para x86_64 (container $MAQUINA)"
+docker run --rm --platform "linux/$MAQUINA" "${VOLUMES[@]}" \
   -v "$RAIZ:/repo:ro" -e "ACELERACAO=$ACELERACAO" \
   "$IMG_COMPILAR" bash /repo/scripts/release/linux/compilar.sh
 
-passo "Empacotando deb e AppImage (container amd64 emulado)"
+passo "Empacotando deb e AppImage (container amd64)"
 # Uma CPU só: sob o qemu, o tauri e o linuxdeploy com várias threads caíam com
 # falha de segmentação em pontos diferentes a cada tentativa.
 docker run --rm --platform linux/amd64 --cpuset-cpus 0 "${VOLUMES[@]}" \

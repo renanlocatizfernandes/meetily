@@ -95,9 +95,13 @@ pub async fn save_live_assist_settings<R: Runtime>(
         .pool()
         .clone();
     let settings = settings.normalized();
+    let was_on = settings_store::load_settings(&pool).await.is_ok_and(|saved| saved.enabled);
     settings_store::save_settings(&pool, &settings)
         .await
         .map_err(|_| "Não foi possível salvar as configurações da ajuda ao vivo.".to_string())?;
+    if settings.enabled && !was_on {
+        crate::usage_data::count(crate::usage_data::Event::LiveAssist);
+    }
     // The typed meeting context can name the client of a recording in progress.
     super::service::request_context_refresh();
     Ok(settings)

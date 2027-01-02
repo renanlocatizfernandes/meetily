@@ -69,6 +69,7 @@ pub mod meetily_plus;
 pub mod transcript_hygiene;
 pub mod transcript_parts;
 pub mod tray;
+pub mod usage_data;
 pub mod utils;
 pub mod whisper_engine;
 pub mod workspace;
@@ -428,8 +429,12 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
 
 #[tauri::command]
 async fn trigger_microphone_permission() -> Result<bool, String> {
-    trigger_audio_permission()
-        .map_err(|e| format!("Failed to trigger microphone permission: {}", e))
+    let granted = trigger_audio_permission()
+        .map_err(|e| format!("Failed to trigger microphone permission: {}", e));
+    if !matches!(granted, Ok(true)) {
+        usage_data::count(usage_data::Event::MicrophoneDenied);
+    }
+    granted
 }
 
 #[tauri::command]
@@ -566,6 +571,7 @@ pub fn run() {
             log::info!("Starting application...");
             let interrupted_recording = recording_marker::left_over(_app.handle());
             recording_marker::start(_app.handle());
+            usage_data::start(_app.handle());
 
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             {
@@ -713,6 +719,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(true)) && window.label() == "main" {
+                usage_data::used();
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
@@ -826,6 +835,10 @@ pub fn run() {
             api::api_save_custom_openai_config,
             api::api_get_custom_openai_config,
             api::api_test_custom_openai_connection,
+            usage_data::usage_data_status,
+            usage_data::usage_data_asked,
+            usage_data::usage_data_choose,
+            usage_data::open_feedback_email,
             meetily_plus::meetily_plus_status,
             meetily_plus::meetily_plus_start_trial,
             meetily_plus::meetily_plus_use_key,
@@ -1065,6 +1078,7 @@ pub fn run() {
                             log::error!("Failed to force shutdown sidecar: {}", e);
                         }
                     });
+                    usage_data::closed();
                     log::info!("Application cleanup complete");
                 }
                 _ => {}

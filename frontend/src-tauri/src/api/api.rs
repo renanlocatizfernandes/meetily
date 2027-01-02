@@ -733,6 +733,7 @@ pub async fn api_save_transcript<R: Runtime>(
     {
         Ok(meeting_id) => {
             crate::audio::recording_commands::mark_recording_persisted(folder_path.as_deref());
+            crate::usage_data::count(crate::usage_data::Event::Recorded);
             log_info!(
                 "Successfully saved transcript and created meeting with id: {}",
                 meeting_id

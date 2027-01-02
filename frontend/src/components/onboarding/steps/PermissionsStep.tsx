@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Mic, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FeedbackLink } from '@/components/Privacy/FeedbackLink';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
 import { PermissionRow } from '../shared';
@@ -163,6 +164,7 @@ export function PermissionsStep() {
               A gravação não funciona sem as permissões. Você pode concedê-las depois nas configurações.
             </p>
           )}
+          {!allPermissionsGranted && <FeedbackLink className="self-center" />}
         </div>
       </div>
     </OnboardingContainer>

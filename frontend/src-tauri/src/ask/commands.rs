@@ -26,6 +26,7 @@ pub async fn ask_meetings<R: Runtime>(
         },
     )
     .await
+    .inspect(|_| crate::usage_data::count(crate::usage_data::Event::Questions))
 }
 
 /// JS: `invoke('ask_status')`. Which model would word the answers, whether

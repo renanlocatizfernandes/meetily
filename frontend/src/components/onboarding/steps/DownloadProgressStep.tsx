@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 import { isMacPlatform } from '@/lib/appCommands';
+import { FeedbackLink } from '@/components/Privacy/FeedbackLink';
 import { errorText } from '@/lib/errorText';
 
 const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
@@ -476,6 +477,7 @@ export function DownloadProgressStep() {
               Tentar de novo
             </button>
           )}
+          {state.status === 'error' && <FeedbackLink className="mt-2" />}
         </div>
       )}
     </div>

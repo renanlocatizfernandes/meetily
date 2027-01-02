@@ -3,6 +3,7 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FeedbackLink } from '@/components/Privacy/FeedbackLink';
 
 interface CrashNoticeProps {
   title: string;
@@ -23,6 +24,7 @@ export function CrashNotice({ title, onRetry, retryLabel = 'Tentar de novo' }: C
         <RotateCcw className="h-3.5 w-3.5" aria-hidden />
         {retryLabel}
       </Button>
+      <FeedbackLink />
     </div>
   );
 }

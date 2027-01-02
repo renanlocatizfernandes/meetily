@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 
 
 export function About() {
-    const [currentVersion, setCurrentVersion] = useState<string>('1.9.6');
+    const [currentVersion, setCurrentVersion] = useState<string>('1.9.7');
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [isChecking, setIsChecking] = useState(false);
     const [showUpdateDialog, setShowUpdateDialog] = useState(false);
@@ -135,7 +135,7 @@ export function About() {
                     Lista de nomes brasileiros: IBGE, Censo 2022 (API de Nomes).
                 </p>
             </div>
-            <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso. <PrivacyPolicyLink /></p>
+            <p className="text-center text-xs text-muted-foreground">O app só envia dados de uso se você autorizar. <PrivacyPolicyLink /></p>
 
             {/* Update Dialog */}
             <UpdateDialog

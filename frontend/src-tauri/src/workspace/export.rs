@@ -624,6 +624,7 @@ pub async fn export_meeting_file<R: Runtime>(app: AppHandle<R>, meeting_id: Stri
     };
     let path = if path.extension().is_none() { path.with_extension(&format) } else { path };
     std::fs::write(&path, content).map_err(|_| "Não foi possível gravar o arquivo.".to_string())?;
+    crate::usage_data::count(crate::usage_data::Event::Export);
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
@@ -658,6 +659,7 @@ pub async fn obsidian_export_meeting<R: Runtime>(app: AppHandle<R>, meeting_id: 
     let pool = pool_from(&app)?;
     let settings = load_settings(&pool).await.map_err(db_error)?;
     let path = write_note(&pool, &settings, &meeting_id).await?;
+    crate::usage_data::count(crate::usage_data::Event::Export);
     if open.unwrap_or(false) {
         open_in_obsidian(&path)?;
     }

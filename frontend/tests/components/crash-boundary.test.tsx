@@ -18,7 +18,7 @@ test('a failed section says so, leaves the rest alone and can be tried again', a
   expect(text()).toContain('Esta parte parou');
   expect(text()).not.toContain('dados inesperados');
   broken = false;
-  await act(async () => { view.root.findByType('button').props.onClick(); });
+  await act(async () => { view.root.findAllByType('button')[0].props.onClick(); });
   expect(text()).toContain('conteúdo da aba');
   await act(async () => view.unmount());
   quiet.mockRestore();

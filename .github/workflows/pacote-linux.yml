@@ -1,0 +1,47 @@
+name: Pacote Linux
+
+# Compila o AppImage e o .deb com o mesmo scripts/release/linux.sh usado no Mac.
+# Sem segredo nenhum: os arquivos saem sem assinatura e só ficam como artefato.
+# Quem lança baixa, confere o SHA-256, assina no Mac e publica de lá.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/pacote-linux.yml', 'scripts/release/linux.sh', 'scripts/release/linux/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pacote-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pacote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # O commit do ramo, não a união provisória do PR: é dele que sai o release.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Compilar e empacotar
+        run: scripts/release/linux.sh --sem-assinar "$PWD/entrega/linux"
+      - name: Conferir que o app abre
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb ./entrega/linux/Meetily-Live-Plus-linux-amd64.deb
+          bin="$(dpkg -L "$(dpkg-deb -f entrega/linux/Meetily-Live-Plus-linux-amd64.deb Package)" | grep '^/usr/bin/' | grep -v llama | head -1)"
+          for app in "$bin" "$PWD/entrega/linux/Meetily-Live-Plus-linux-x86_64.AppImage"; do
+            rc=0; APPIMAGE_EXTRACT_AND_RUN=1 timeout 40 xvfb-run -a "$app" > /tmp/app.log 2>&1 || rc=$?
+            tail -5 /tmp/app.log
+            [ "$rc" = 124 ] || { echo "::error::$app fechou sozinho (código $rc)"; exit 1; }
+            echo "$app ficou aberto 40 s"
+          done
+      - name: Somas
+        run: cd entrega/linux && sha256sum Meetily-Live-Plus-linux-* | tee SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacote-linux
+          path: entrega/linux/
+          retention-days: 7
+          compression-level: 0

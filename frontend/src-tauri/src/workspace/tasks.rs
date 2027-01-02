@@ -919,6 +919,7 @@ pub async fn tasks_add<R: Runtime>(app: AppHandle<R>, input: TaskInput) -> Resul
     let meeting_id = input.meeting_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
     let task = NewTask { text, owner, due: None, due_date, direction: direction.to_string(), evidence: None };
     let id = insert(&pool, meeting_id, &task, "manual").await.map_err(db_error)?;
+    crate::usage_data::count(crate::usage_data::Event::Tasks);
     emit(&app, EVENT_TASKS, meeting_id);
     get(&pool, &id).await.map_err(db_error)?.ok_or_else(|| "Tarefa não encontrada.".to_string())
 }
@@ -927,6 +928,7 @@ pub async fn tasks_add<R: Runtime>(app: AppHandle<R>, input: TaskInput) -> Resul
 pub async fn tasks_update<R: Runtime>(app: AppHandle<R>, id: String, patch: TaskPatch) -> Result<Task, String> {
     let pool = pool_from(&app)?;
     let task = apply_patch(&pool, &id, &patch).await?.ok_or_else(|| "Tarefa não encontrada.".to_string())?;
+    crate::usage_data::count(crate::usage_data::Event::Tasks);
     emit(&app, EVENT_TASKS, task.meeting_id.as_deref());
     Ok(task)
 }

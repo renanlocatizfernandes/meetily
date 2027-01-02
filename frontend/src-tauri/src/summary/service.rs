@@ -717,6 +717,11 @@ impl SummaryService {
                             }
                         }
                         info!("Summary saved successfully for meeting_id: {}", meeting_id);
+                        crate::usage_data::count(if crate::summary::llm_client::runs_locally(&provider) {
+                            crate::usage_data::Event::SummaryLocal
+                        } else {
+                            crate::usage_data::Event::SummaryCloud
+                        });
                         // Let the organizer redo the title with the summary in hand
                         // (skipped when the title was typed by the user).
                         crate::organize::schedule_auto_organize(
@@ -774,6 +779,7 @@ impl SummaryService {
         started_at: DateTime<Utc>,
         error_msg: &str,
     ) {
+        crate::usage_data::count(crate::usage_data::Event::SummaryFailed);
         error!(
             "Processing failed for meeting_id={}; error_bytes={}",
             meeting_id,

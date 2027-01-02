@@ -194,6 +194,7 @@ pub async fn builtin_ai_download_model<R: Runtime>(
             // Check if this is a cancellation error (marked with "CANCELLED:" prefix)
             // Don't emit error event for cancellations - cancel command already emits cancelled event
             if !error_msg.starts_with("CANCELLED:") {
+                crate::usage_data::count(crate::usage_data::Event::ModelDownloadFailed);
                 // Emit error via progress event for frontend to display (only for real errors)
                 let _ = app.emit(
                     "builtin-ai-download-progress",

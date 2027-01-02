@@ -1474,6 +1474,8 @@ async fn persist_recording_to_db<R: Runtime>(
             .await
             {
                 warn!("App exit: failed to persist meeting to SQLite: {}", e);
+            } else {
+                crate::usage_data::count(crate::usage_data::Event::Recorded);
             }
         }
     }

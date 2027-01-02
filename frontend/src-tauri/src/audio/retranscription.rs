@@ -124,6 +124,9 @@ pub async fn start_retranscription<R: Runtime>(
             );
         }
         Err(e) => {
+            if !RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+                crate::usage_data::count(crate::usage_data::Event::TranscriptionFailed);
+            }
             let _ = app.emit(
                 "retranscription-error",
                 RetranscriptionError {
